@@ -1,14 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardList,
   Edit3,
   GitCommitHorizontal,
+  Hash,
+  Layers,
   MessageSquarePlus,
   MessageSquareText,
   Plus,
@@ -27,6 +33,14 @@ import {
   type PreviewNote,
   type PreviewNoteKind
 } from '../core/notes';
+import {
+  buildNotesMarkdownChecklist,
+  getLineDisplayModeLabel,
+  getNoteGroupModeLabel,
+  groupNotesByMode,
+  type LineDisplayMode,
+  type NoteGroupMode
+} from '../core/docHelpers';
 import { DocAiReviewDrawer } from './DocAiReviewDrawer';
 
 interface DocNotesPanelProps {
@@ -36,21 +50,30 @@ interface DocNotesPanelProps {
   headings: HeadingEntry[];
   activeNoteId: string | null;
   hoveredNoteId: string | null;
-  showAllLines: boolean;
+  lineMode: LineDisplayMode;
+  groupMode: NoteGroupMode;
+  showSidebarNumbers: boolean;
+  showBodyNumbers: boolean;
   quoteFoundByNoteId: Record<string, boolean>;
   panelScrollRef: React.RefObject<HTMLDivElement | null>;
-  onToggleShowAllLines: () => void;
+  onCycleLineMode: () => void;
+  onChangeGroupMode: (mode: NoteGroupMode) => void;
+  onToggleSidebarNumbers: () => void;
+  onToggleBodyNumbers: () => void;
   onSelectNote: (noteId: string) => void;
   onHoverNote: (noteId: string | null) => void;
   onJumpToQuote: (noteId: string) => void;
   onCreateStandaloneNote: (kind: Exclude<PreviewNoteKind, 'answer'>, text: string) => void;
   onUpdateNote: (blockIndex: number, nextText: string, nextKind: PreviewNoteKind) => void;
   onDeleteNote: (blockIndex: number) => void;
+  onMoveNote: (blockIndex: number, direction: 'up' | 'down') => void;
   onAppendReply: (blockIndex: number, text: string) => void;
+  onReplyAndReplace: (blockIndex: number, text: string, quoteOccurrence: number) => void;
   onToggleReplyAccepted: (blockIndex: number, replyIndex: number) => void;
   onReplaceQuote: (blockIndex: number, replacement: string, quoteOccurrence: number, markReplyIndex?: number) => void;
   onApplyAiSuggestion: (suggestion: DocReviewSuggestion) => boolean;
   onApplyAllAiSuggestions: (suggestions: DocReviewSuggestion[]) => number;
+  onNotify?: (msg: string, tone?: 'info' | 'success' | 'error') => void;
   onScrollLayout: () => void;
 }
 
@@ -77,26 +100,38 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
   headings,
   activeNoteId,
   hoveredNoteId,
-  showAllLines,
+  lineMode,
+  groupMode,
+  showSidebarNumbers,
+  showBodyNumbers,
   quoteFoundByNoteId,
   panelScrollRef,
-  onToggleShowAllLines,
+  onCycleLineMode,
+  onChangeGroupMode,
+  onToggleSidebarNumbers,
+  onToggleBodyNumbers,
   onSelectNote,
   onHoverNote,
   onJumpToQuote,
   onCreateStandaloneNote,
   onUpdateNote,
   onDeleteNote,
+  onMoveNote,
   onAppendReply,
+  onReplyAndReplace,
   onToggleReplyAccepted,
   onReplaceQuote,
   onApplyAiSuggestion,
   onApplyAllAiSuggestions,
+  onNotify,
   onScrollLayout
 }) => {
   const [panelMode, setPanelMode] = useState<'notes' | 'ai'>('notes');
   const [kindFilter, setKindFilter] = useState<'all' | PreviewNoteKind>('all');
+  const [onlyUnquoted, setOnlyUnquoted] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const [numberMenuOpen, setNumberMenuOpen] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [creatingNote, setCreatingNote] = useState(false);
   const [newKind, setNewKind] = useState<Exclude<PreviewNoteKind, 'answer'>>('question');
   const [newText, setNewText] = useState('');
@@ -123,6 +158,7 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
     const q = keyword.trim().toLowerCase();
     return notes.filter((n) => {
       if (kindFilter !== 'all' && n.kind !== kindFilter) return false;
+      if (onlyUnquoted && Boolean(n.quote && n.quote.trim())) return false;
       if (!q) return true;
       return (
         n.text.toLowerCase().includes(q) ||
@@ -131,34 +167,41 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
         n.replies.some((r) => r.text.toLowerCase().includes(q))
       );
     });
-  }, [notes, kindFilter, keyword]);
+  }, [notes, kindFilter, onlyUnquoted, keyword]);
 
-  // 按所在标题分组展示
-  const groupedSections = useMemo(() => {
-    const groups: Array<{ heading: string; headingLine: number; items: PreviewNote[] }> = [];
-    const byKey = new Map<string, { heading: string; headingLine: number; items: PreviewNote[] }>();
-    for (const note of filteredNotes) {
-      let sectionHeading = '文首导言';
-      let sectionLine = 0;
-      for (const h of headings) {
-        if (h.line <= note.line) {
-          sectionHeading = h.text;
-          sectionLine = h.line;
-        } else {
-          break;
-        }
+  const isFiltered = kindFilter !== 'all' || onlyUnquoted || Boolean(keyword.trim());
+
+  // 按所选分块模式（按 H2 / 按 H1 / 全部平铺）整理批注
+  const groupedSections = useMemo(
+    () => groupNotesByMode(filteredNotes, headings, groupMode),
+    [filteredNotes, headings, groupMode]
+  );
+
+  const handleCopyChecklist = async () => {
+    const md = buildNotesMarkdownChecklist(filteredNotes, noteIndexMap, docTitle);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(md);
+      } else {
+        throw new Error('no clipboard');
       }
-      const key = `${sectionLine}::${sectionHeading}`;
-      let group = byKey.get(key);
-      if (!group) {
-        group = { heading: sectionHeading, headingLine: sectionLine, items: [] };
-        byKey.set(key, group);
-        groups.push(group);
-      }
-      group.items.push(note);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = md;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
     }
-    return groups;
-  }, [filteredNotes, headings]);
+    onNotify?.(`已复制批注清单（共 ${filteredNotes.length} 条）`, 'success');
+  };
+
+  const handleCycleGroupMode = () => {
+    const next: NoteGroupMode = groupMode === 'h2' ? 'h1' : groupMode === 'h1' ? 'flat' : 'h2';
+    onChangeGroupMode(next);
+  };
 
   const currentIdx = useMemo(
     () => filteredNotes.findIndex((n) => n.id === activeNoteId),
@@ -321,25 +364,26 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={onToggleShowAllLines}
+              data-testid="doc-line-mode-btn"
+              onClick={onCycleLineMode}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer"
               style={
-                showAllLines
+                lineMode !== 'off'
                   ? {
-                      backgroundColor: 'var(--koka-accent-soft)',
-                      borderColor: 'var(--koka-accent)',
-                      color: 'var(--koka-accent-text)'
+                      backgroundColor: lineMode === 'all' ? 'var(--koka-accent-soft)' : 'var(--koka-bg-elevated)',
+                      borderColor: lineMode === 'all' ? 'var(--koka-accent)' : 'var(--koka-border-strong)',
+                      color: lineMode === 'all' ? 'var(--koka-accent-text)' : 'var(--koka-text-main)'
                     }
                   : {
                       backgroundColor: 'var(--koka-bg-elevated)',
-                      borderColor: 'var(--koka-border-strong)',
-                      color: 'var(--koka-text-muted)'
+                      borderColor: 'var(--koka-border)',
+                      color: 'var(--koka-text-faint)'
                     }
               }
-              title="在阅读态显示全部可见批注的原文贝塞尔连线"
+              title="点击三态切换连线模式：当前（悬停/选中）→ 全部 → 关闭"
             >
               <GitCommitHorizontal className="w-3 h-3" />
-              <span>全显连线</span>
+              <span>{getLineDisplayModeLabel(lineMode)}</span>
             </button>
 
             <button
@@ -353,6 +397,120 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
               <span>新建</span>
             </button>
           </div>
+        </div>
+
+        {/* 二级控制行：分块视图切换 + 编号开关 + 只看无原文 + 复制清单 */}
+        <div className="flex items-center justify-between gap-1 flex-wrap relative">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              data-testid="doc-group-mode-btn"
+              onClick={handleCycleGroupMode}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-medium hover:brightness-110 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--koka-bg-elevated)',
+                borderColor: 'var(--koka-border-strong)',
+                color: 'var(--koka-text-main)'
+              }}
+              title="切换批注视图：按二级标题分块 → 按一级标题分块 → 全部平铺"
+            >
+              <Layers className="w-3 h-3 opacity-75" />
+              <span>{getNoteGroupModeLabel(groupMode)}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setNumberMenuOpen((p) => !p)}
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[10.5px] font-medium cursor-pointer"
+              style={
+                showBodyNumbers || numberMenuOpen
+                  ? {
+                      backgroundColor: 'var(--koka-accent-soft)',
+                      borderColor: 'var(--koka-accent)',
+                      color: 'var(--koka-accent-text)'
+                    }
+                  : {
+                      backgroundColor: 'var(--koka-bg-elevated)',
+                      borderColor: 'var(--koka-border)',
+                      color: 'var(--koka-text-muted)'
+                    }
+              }
+              title="设置侧栏与正文批注编号角标"
+            >
+              <Hash className="w-3 h-3" />
+              <span>编号</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="doc-unquoted-filter-btn"
+              onClick={() => setOnlyUnquoted((p) => !p)}
+              className="px-1.5 py-0.5 rounded-md border text-[10.5px] cursor-pointer"
+              style={
+                onlyUnquoted
+                  ? {
+                      backgroundColor: 'var(--koka-accent-soft)',
+                      borderColor: 'var(--koka-accent)',
+                      color: 'var(--koka-accent-text)',
+                      fontWeight: 600
+                    }
+                  : {
+                      backgroundColor: 'var(--koka-bg-elevated)',
+                      borderColor: 'var(--koka-border)',
+                      color: 'var(--koka-text-muted)'
+                    }
+              }
+              title="仅显示没有关联「原文：」的独立批注"
+            >
+              无原文
+            </button>
+          </div>
+
+          <button
+            type="button"
+            data-testid="doc-copy-checklist-btn"
+            disabled={filteredNotes.length === 0}
+            onClick={() => void handleCopyChecklist()}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10.5px] hover:brightness-110 disabled:opacity-35 cursor-pointer"
+            style={{
+              backgroundColor: 'var(--koka-bg-elevated)',
+              borderColor: 'var(--koka-border)',
+              color: 'var(--koka-text-muted)'
+            }}
+            title="将当前筛选批注导出为 Markdown 清单并复制至剪贴板"
+          >
+            <ClipboardList className="w-3 h-3" />
+            <span>复制清单</span>
+          </button>
+
+          {numberMenuOpen && (
+            <div
+              className="absolute left-0 top-full mt-1 z-30 w-52 rounded-xl border shadow-2xl p-2 space-y-1.5 text-[11px]"
+              style={{
+                backgroundColor: 'var(--koka-bg-elevated)',
+                borderColor: 'var(--koka-border-strong)',
+                color: 'var(--koka-text-main)'
+              }}
+            >
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>侧栏显示分类编号</span>
+                <input
+                  type="checkbox"
+                  checked={showSidebarNumbers}
+                  onChange={onToggleSidebarNumbers}
+                />
+              </label>
+              <label className={`flex items-center justify-between gap-2 ${showSidebarNumbers ? 'cursor-pointer' : 'opacity-45'}`}>
+                <span>正文显示角标编号</span>
+                <input
+                  type="checkbox"
+                  disabled={!showSidebarNumbers}
+                  checked={showSidebarNumbers && showBodyNumbers}
+                  onChange={onToggleBodyNumbers}
+                />
+              </label>
+            </div>
+          )}
         </div>
 
         {/* 类型筛选胶囊 */}
@@ -506,25 +664,58 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
             <div className="text-xs font-medium">
               {notes.length === 0 ? '本文档暂无批注' : '当前筛选条件下无匹配批注'}
             </div>
-            <p className="text-[11px] leading-relaxed">
-              在阅读态拖选正文任意文字，即可弹出划词浮条一键添加批注并自动建立 SVG 原文连线。
-            </p>
+            {isFiltered ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setKindFilter('all');
+                  setOnlyUnquoted(false);
+                  setKeyword('');
+                }}
+                className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold hover:bg-slate-500/15 cursor-pointer"
+                style={{ borderColor: 'var(--koka-border-strong)' }}
+              >
+                清除全部筛选（共 {notes.length} 条）
+              </button>
+            ) : (
+              <p className="text-[11px] leading-relaxed">
+                在阅读态拖选正文任意文字，或在编辑态右键段落，即可一键添加批注并建立原文连线。
+              </p>
+            )}
           </div>
         ) : (
-          groupedSections.map((group) => (
-            <section key={`${group.headingLine}-${group.heading}`} className="space-y-2">
-              <div
-                className="px-1.5 py-0.5 text-[11px] font-bold flex items-center justify-between gap-2 sticky top-0 z-10 backdrop-blur"
-                style={{
-                  backgroundColor: 'var(--koka-bg-surface)',
-                  color: 'var(--koka-text-muted)'
-                }}
-              >
-                <span className="truncate">{group.heading}</span>
-                <span className="font-mono text-[10px] opacity-70 shrink-0">{group.items.length}</span>
-              </div>
+          groupedSections.map((group) => {
+            const sectionCollapsed = Boolean(collapsedSections[group.key]);
+            const canCollapse = groupMode !== 'flat' && group.items.length > 1;
+            return (
+            <section key={group.key} className="space-y-2">
+              {groupMode !== 'flat' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!canCollapse) return;
+                    setCollapsedSections((prev) => ({ ...prev, [group.key]: !prev[group.key] }));
+                    window.requestAnimationFrame(onScrollLayout);
+                  }}
+                  className={`w-full px-1.5 py-1 rounded-md text-[11px] font-bold flex items-center justify-between gap-2 sticky top-0 z-10 backdrop-blur ${
+                    canCollapse ? 'cursor-pointer hover:bg-slate-500/10' : 'cursor-default'
+                  }`}
+                  style={{
+                    backgroundColor: 'var(--koka-bg-surface)',
+                    color: 'var(--koka-text-muted)'
+                  }}
+                >
+                  <span className="truncate inline-flex items-center gap-1">
+                    {canCollapse && (
+                      sectionCollapsed ? <ChevronRight className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />
+                    )}
+                    <span className="truncate">{group.heading}</span>
+                  </span>
+                  <span className="font-mono text-[10px] opacity-70 shrink-0">{group.items.length} 条</span>
+                </button>
+              )}
 
-              {group.items.map((note) => {
+              {!sectionCollapsed && group.items.map((note) => {
                 const meta = NOTE_KIND_META[note.kind];
                 const isActive = activeNoteId === note.id || hoveredNoteId === note.id;
                 const isEditing = editingNoteId === note.id;
@@ -548,7 +739,7 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                         <span className="font-bold shrink-0" style={{ color: meta.color }}>
-                          {meta.glyph} {note.kindLabel} #{kindSeq}
+                          {meta.glyph} {note.kindLabel}{showSidebarNumbers ? ` #${kindSeq}` : ''}
                         </span>
                         {note.author && (
                           <span
@@ -581,7 +772,23 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                       </div>
 
                       <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                        <span className="text-[10px] font-mono opacity-55 mr-1">L{note.line}</span>
+                        <span className="text-[10px] font-mono opacity-55 mr-0.5">L{note.line}</span>
+                        <button
+                          type="button"
+                          onClick={() => onMoveNote(note.blockIndex, 'up')}
+                          className="p-1 rounded hover:bg-slate-500/15 opacity-55 hover:opacity-100 cursor-pointer"
+                          title="在本节内上移"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onMoveNote(note.blockIndex, 'down')}
+                          className="p-1 rounded hover:bg-slate-500/15 opacity-55 hover:opacity-100 cursor-pointer"
+                          title="在本节内下移"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -726,6 +933,23 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                           className="w-full px-2 py-1.5 rounded-lg border bg-transparent text-xs focus:outline-none resize-none"
                           style={{ borderColor: 'var(--koka-accent)' }}
                         />
+                        {note.replies.length > 0 && (
+                          <div className="flex items-center gap-1 flex-wrap text-[10px]">
+                            <span className="opacity-65">从回复填入：</span>
+                            {note.replies.map((r, ri) => (
+                              <button
+                                key={`${note.id}-fill-${ri}`}
+                                type="button"
+                                onClick={() => setReplaceDraft(r.text.replace(/^Agent\s*[:：]\s*/i, '').trim() || r.text)}
+                                className="px-1.5 py-0.5 rounded border hover:bg-slate-500/15 cursor-pointer truncate max-w-[140px]"
+                                style={{ borderColor: 'var(--koka-border-strong)' }}
+                                title={r.text}
+                              >
+                                回复 #{ri + 1}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
@@ -790,6 +1014,23 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                           className="w-full px-2 py-1 rounded border bg-transparent text-xs focus:outline-none resize-none"
                           style={{ borderColor: 'var(--koka-border-strong)' }}
                         />
+                        {note.replies.length > 0 && (
+                          <div className="flex items-center gap-1 flex-wrap text-[10px]">
+                            <span className="opacity-65">从回复填入：</span>
+                            {note.replies.map((r, ri) => (
+                              <button
+                                key={`${note.id}-fill-${ri}`}
+                                type="button"
+                                onClick={() => setReplaceDraft(r.text.replace(/^Agent\s*[:：]\s*/i, '').trim() || r.text)}
+                                className="px-1.5 py-0.5 rounded border hover:bg-slate-500/15 cursor-pointer truncate max-w-[140px]"
+                                style={{ borderColor: 'var(--koka-border-strong)' }}
+                                title={r.text}
+                              >
+                                回复 #{ri + 1}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
@@ -903,7 +1144,7 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                       </div>
                     )}
 
-                    {/* 追加回复输入框 */}
+                    {/* 追加回复输入框（支持 Enter 仅回复，以及 ⇄ 回复并替换原文） */}
                     <div
                       className="pt-1 flex items-center gap-1"
                       onClick={(e) => e.stopPropagation()}
@@ -921,10 +1162,27 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                             handleSubmitReply(note);
                           }
                         }}
-                        placeholder="追加回复… (Enter / Ctrl+Enter)"
+                        placeholder="追加回复… (Enter 提交)"
                         className="flex-1 min-w-0 px-2 py-1 rounded-lg border bg-transparent text-[11.5px] focus:outline-none"
                         style={{ borderColor: 'var(--koka-border)' }}
                       />
+                      {note.quote && (
+                        <button
+                          type="button"
+                          disabled={!(replyDrafts[note.id] ?? '').trim()}
+                          onClick={() => {
+                            const draft = (replyDrafts[note.id] ?? '').trim();
+                            if (!draft) return;
+                            onReplyAndReplace(note.blockIndex, draft, note.quoteOccurrence);
+                            setReplyDrafts((prev) => ({ ...prev, [note.id]: '' }));
+                          }}
+                          className="p-1.5 rounded-lg border hover:bg-emerald-500/15 text-emerald-500 cursor-pointer disabled:opacity-35 shrink-0"
+                          style={{ borderColor: 'var(--koka-border-strong)' }}
+                          title="回复并立即用此内容替换原文（自动标为 ✅ 已采纳）"
+                        >
+                          <ArrowLeftRight className="w-3 h-3" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={!(replyDrafts[note.id] ?? '').trim()}
@@ -940,7 +1198,8 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                 );
               })}
             </section>
-          ))
+            );
+          })
         )}
       </div>
       </div>

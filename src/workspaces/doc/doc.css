@@ -149,6 +149,13 @@
   font-weight: 700;
   flex-shrink: 0;
   color: #ffffff;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+.ws-doc .koka-doc-prose .koka-task-box:hover {
+  border-color: var(--koka-accent);
+  transform: scale(1.06);
 }
 
 .ws-doc .koka-doc-prose .koka-task-box.is-checked {
@@ -551,4 +558,21 @@
 .ws-doc .koka-doc-tiptap .koka-tiptap th {
   background-color: var(--koka-bg-elevated);
   font-weight: 700;
+}
+
+/* 大纲/批注定位跳转脉冲高亮（1.2s 柔和淡出） */
+@keyframes kokaJumpPulse {
+  0% {
+    background-color: var(--koka-accent-soft);
+    box-shadow: 0 0 0 3px var(--koka-accent-soft);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.ws-doc .is-jump-highlight {
+  border-radius: 6px;
+  animation: kokaJumpPulse 1.25s ease-out;
 }

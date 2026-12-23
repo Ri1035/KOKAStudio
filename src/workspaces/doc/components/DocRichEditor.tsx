@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { EditorContent, useEditor } from '@tiptap/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
+import Underline from '@tiptap/extension-underline';
 import { Markdown } from '@tiptap/markdown';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
@@ -10,6 +11,7 @@ import {
   Bold,
   CheckSquare,
   Code,
+  Columns2,
   FileCode,
   Heading1,
   Heading2,
@@ -20,17 +22,32 @@ import {
   ListOrdered,
   Minus,
   Quote,
+  Rows2,
   Strikethrough,
   Table2,
+  Trash2,
+  Type,
   Underline as UnderlineIcon
 } from 'lucide-react';
-import { getBodyStartLine } from '../core/notes';
+import { getBodyStartLine, type PreviewNoteKind } from '../core/notes';
+import { parseTabSeparatedToTable } from '../core/docHelpers';
 
 interface DocRichEditorProps {
   markdown: string;
+  wideWidth?: boolean;
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onChange: (nextMarkdown: string) => void;
   onSaveAsset: (filename: string, base64Data: string) => Promise<{ assetPath: string; previewUrl: string }>;
-  onInsertQuickNote: (kind: 'question' | 'disagreement' | 'tip') => void;
+  onInsertQuickNote: (kind: 'question' | 'disagreement' | 'tip', quote?: string) => void;
+  onNotify?: (msg: string, tone?: 'info' | 'success' | 'error') => void;
+}
+
+interface RichContextMenuState {
+  x: number;
+  y: number;
+  selectedText: string;
+  paragraphText: string;
+  canConvertParagraph: boolean;
 }
 
 function splitFrontmatter(src: string): { frontmatterPrefix: string; body: string } {
@@ -50,23 +67,79 @@ function normalizeRichMarkdown(raw: string): string {
     .replace(/^(?:&nbsp;|\u00a0)+$/gm, '')
     .replace(/\u00a0/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
-    .trimEnd();
+    .trim();
 }
 
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('读取剪贴板图片失败'));
+    reader.onerror = () => reject(new Error('读取图片文件失败'));
     reader.readAsDataURL(file);
   });
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildHtmlTableFromRows(rows: string[][]): string {
+  if (!rows.length) return '';
+  const [header, ...body] = rows;
+  const thead = `<tr>${header!.map((c) => `<th><p>${escapeHtml(c)}</p></th>`).join('')}</tr>`;
+  const tbody = body
+    .map((r) => `<tr>${r.map((c) => `<td><p>${escapeHtml(c)}</p></td>`).join('')}</tr>`)
+    .join('');
+  return `<table><tbody>${thead}${tbody}</tbody></table>`;
+}
+
+/** 将光标所在表格转为普通段落（每行以 ` | ` 分隔，还原 KOKA-MKEditor 表内「转文本」交互）。 */
+function convertActiveTableToText(ed: Editor): boolean {
+  const { state } = ed;
+  const { $from } = state.selection;
+  let tableDepth = -1;
+  for (let d = $from.depth; d > 0; d -= 1) {
+    if ($from.node(d).type.name === 'table') {
+      tableDepth = d;
+      break;
+    }
+  }
+  if (tableDepth < 0) return false;
+
+  const tableNode = $from.node(tableDepth);
+  const fromPos = $from.before(tableDepth);
+  const toPos = $from.after(tableDepth);
+  const rowLines: string[] = [];
+
+  tableNode.forEach((rowNode) => {
+    const cells: string[] = [];
+    rowNode.forEach((cellNode) => {
+      cells.push(cellNode.textContent.replace(/\s+/g, ' ').trim());
+    });
+    if (cells.some(Boolean)) {
+      rowLines.push(cells.join(' | '));
+    }
+  });
+
+  const html = rowLines.length
+    ? rowLines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')
+    : '<p></p>';
+  ed.chain().focus().deleteRange({ from: fromPos, to: toPos }).insertContentAt(fromPos, html).run();
+  return true;
+}
+
 export const DocRichEditor: React.FC<DocRichEditorProps> = ({
   markdown,
+  wideWidth = false,
+  scrollContainerRef,
   onChange,
   onSaveAsset,
-  onInsertQuickNote
+  onInsertQuickNote,
+  onNotify
 }) => {
   const { frontmatterPrefix, body } = useMemo(() => splitFrontmatter(markdown), [markdown]);
   const frontmatterRef = useRef(frontmatterPrefix);
@@ -79,13 +152,19 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
   const onSaveAssetRef = useRef(onSaveAsset);
   onSaveAssetRef.current = onSaveAsset;
 
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+
+  const editorRef = useRef<Editor | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [contextMenu, setContextMenu] = useState<RichContextMenuState | null>(null);
 
   const extensions = useMemo(
     () => [
       StarterKit.configure({
         heading: { levels: [1, 2, 3, 4] }
       }),
+      Underline,
       TaskList,
       TaskItem.configure({ nested: true }),
       Table.configure({ resizable: false }),
@@ -99,21 +178,30 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
         }
       }),
       Placeholder.configure({
-        placeholder: '在此进行富文本原位写作，支持 Markdown 快捷键与直接粘贴图片…'
+        placeholder: '在此进行原位写作，支持 Markdown 快捷键、截图粘贴/拖图与 Excel 制表符粘贴转表格…'
       })
     ],
     []
   );
 
-  const insertImageFile = async (file: File, ed: NonNullable<typeof editor>) => {
+  const insertImageFile = async (file: File, ed: Editor) => {
+    const allowed = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      onNotifyRef.current?.('仅支持插入 PNG / JPG / GIF / WebP 格式图片', 'error');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      onNotifyRef.current?.('单张图片不能超过 8 MB，请压缩后再插入', 'error');
+      return;
+    }
     try {
       const dataUrl = await fileToDataUrl(file);
       const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
       const safeName = file.name && file.name.includes('.') ? file.name : `paste-${Date.now()}.${ext}`;
       const saved = await onSaveAssetRef.current(safeName, dataUrl);
       ed.chain().focus().insertContent(`![${safeName}](${saved.assetPath})\n`).run();
-    } catch {
-      // 忽略异常图片粘贴
+    } catch (err) {
+      onNotifyRef.current?.(err instanceof Error ? err.message : '插入图片失败', 'error');
     }
   };
 
@@ -124,35 +212,65 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
     shouldRerenderOnTransaction: true,
     editorProps: {
       attributes: {
-        class: 'koka-tiptap focus:outline-none'
+        class: 'koka-tiptap select-text focus:outline-none'
       },
       handlePaste: (_view, event) => {
+        const activeEd = editorRef.current;
+        if (!activeEd) return false;
         const items = event.clipboardData?.items;
-        if (!items) return false;
-        for (const item of Array.from(items)) {
-          if (item.type.startsWith('image/')) {
-            const file = item.getAsFile();
-            if (file && editor) {
-              event.preventDefault();
-              void insertImageFile(file, editor);
-              return true;
+        if (items) {
+          for (const item of Array.from(items)) {
+            if (item.type.startsWith('image/')) {
+              const file = item.getAsFile();
+              if (file) {
+                event.preventDefault();
+                void insertImageFile(file, activeEd);
+                return true;
+              }
             }
           }
         }
+        // 支持从 Excel / WPS 复制含制表符的多列表格直接粘贴转成 GFM 表格
+        const plainText = event.clipboardData?.getData('text/plain') ?? '';
+        const tsvRows = parseTabSeparatedToTable(plainText);
+        if (tsvRows && !activeEd.isActive('codeBlock')) {
+          event.preventDefault();
+          activeEd.chain().focus().insertContent(buildHtmlTableFromRows(tsvRows)).run();
+          onNotifyRef.current?.(
+            `已自动转换为 ${tsvRows.length}×${tsvRows[0]?.length ?? 0} 表格（可 Ctrl+Z 撤销）`,
+            'success'
+          );
+          return true;
+        }
         return false;
+      },
+      handleDrop: (_view, event) => {
+        const activeEd = editorRef.current;
+        if (!activeEd) return false;
+        const files = event.dataTransfer?.files;
+        if (!files || files.length === 0) return false;
+        const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+        if (imageFiles.length === 0) return false;
+        event.preventDefault();
+        for (const imgFile of imageFiles) {
+          void insertImageFile(imgFile, activeEd);
+        }
+        return true;
       }
     },
     onUpdate: ({ editor: ed }) => {
       const nextBody = normalizeRichMarkdown(ed.getMarkdown());
-      if (nextBody !== lastEmittedBodyRef.current) {
+      if (nextBody !== normalizeRichMarkdown(lastEmittedBodyRef.current)) {
         lastEmittedBodyRef.current = nextBody;
         const full = frontmatterRef.current
-          ? `${frontmatterRef.current}${nextBody ? `\n${nextBody}\n` : ''}`
+          ? `${frontmatterRef.current}${nextBody ? `${nextBody}\n` : ''}`
           : `${nextBody}\n`;
         onChangeRef.current(full);
       }
     }
   });
+
+  editorRef.current = editor;
 
   // 同步外部缓冲区变动（切换文档、右侧批注修改、外部文件刷新）
   useEffect(() => {
@@ -163,6 +281,70 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
     editor.commands.setContent(body, { contentType: 'markdown', emitUpdate: false });
   }, [editor, body]);
 
+  // 关闭编辑态右键菜单
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu]);
+
+  const handleEditorContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!editor) return;
+    const target = e.target as HTMLElement | null;
+    if (!target?.closest('.ProseMirror')) return;
+    e.preventDefault();
+
+    const { state } = editor;
+    const { from, to, $from } = state.selection;
+    const selectedText = from !== to ? state.doc.textBetween(from, to, ' ').trim() : '';
+    const parentNode = $from.parent;
+    const paragraphText = parentNode?.textContent?.trim() ?? '';
+    const inTable = editor.isActive('table');
+    const inBlockquote = editor.isActive('blockquote');
+    const inCodeBlock = editor.isActive('codeBlock');
+    const inHeading = editor.isActive('heading');
+    const inList = editor.isActive('bulletList') || editor.isActive('orderedList') || editor.isActive('taskList');
+
+    const canConvertParagraph = Boolean(
+      paragraphText && !inTable && !inBlockquote && !inCodeBlock && !inHeading && !inList
+    );
+
+    const x = Math.max(8, Math.min(e.clientX, window.innerWidth - 224));
+    const y = Math.max(8, Math.min(e.clientY, window.innerHeight - 240));
+
+    setContextMenu({
+      x,
+      y,
+      selectedText,
+      paragraphText,
+      canConvertParagraph
+    });
+  };
+
+  const convertCurrentParagraphToNote = (kind: Exclude<PreviewNoteKind, 'answer' | 'annotation'>) => {
+    if (!editor) return;
+    const { $from } = editor.state.selection;
+    const text = $from.parent.textContent.trim();
+    if (!text) return;
+    const prefix = kind === 'question' ? '❓ ' : kind === 'disagreement' ? '⁉️ ' : '[!TIP]\n';
+    const startPos = $from.before($from.depth);
+    const endPos = $from.after($from.depth);
+    const html =
+      kind === 'tip'
+        ? `<blockquote><p>[!TIP]</p><p>${escapeHtml(text)}</p></blockquote>`
+        : `<blockquote><p>${prefix}${escapeHtml(text)}</p></blockquote>`;
+    editor.chain().focus().deleteRange({ from: startPos, to: endPos }).insertContentAt(startPos, html).run();
+    onNotifyRef.current?.('已将当前段落转为批注块', 'success');
+  };
+
   const btnCls = (active?: boolean) =>
     `p-1.5 rounded-md transition-colors cursor-pointer ${
       active ? 'text-white shadow-sm' : 'opacity-80 hover:opacity-100 hover:bg-slate-500/15'
@@ -171,8 +353,10 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
   const btnStyle = (active?: boolean): React.CSSProperties =>
     active ? { backgroundColor: 'var(--koka-accent)' } : { color: 'var(--koka-text-main)' };
 
+  const inTable = Boolean(editor?.isActive('table'));
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
       {/* 紧凑富文本格式工具条 */}
       {editor && (
         <div
@@ -221,7 +405,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
             onClick={() => editor.chain().focus().toggleBold().run()}
             className={btnCls(editor.isActive('bold'))}
             style={btnStyle(editor.isActive('bold'))}
-            title="加粗"
+            title="加粗 (Ctrl+B)"
           >
             <Bold className="w-3.5 h-3.5" />
           </button>
@@ -231,7 +415,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
             onClick={() => editor.chain().focus().toggleItalic().run()}
             className={btnCls(editor.isActive('italic'))}
             style={btnStyle(editor.isActive('italic'))}
-            title="斜体"
+            title="斜体 (Ctrl+I)"
           >
             <Italic className="w-3.5 h-3.5" />
           </button>
@@ -241,7 +425,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
             onClick={() => editor.chain().focus().toggleUnderline().run()}
             className={btnCls(editor.isActive('underline'))}
             style={btnStyle(editor.isActive('underline'))}
-            title="下划线"
+            title="下划线 (Ctrl+U)"
           >
             <UnderlineIcon className="w-3.5 h-3.5" />
           </button>
@@ -321,12 +505,57 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() =>
-              editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-            }
-            className={btnCls(false)}
-            style={btnStyle(false)}
-            title="插入 3×3 表格"
+            onClick={() => {
+              const prevTableCount = (() => {
+                let count = 0;
+                editor.state.doc.descendants((n) => {
+                  if (n.type.name === 'table') count += 1;
+                });
+                return count;
+              })();
+              const ok = editor
+                .chain()
+                .focus()
+                .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                .run();
+              if (!ok) {
+                // 若当前选区位置（如代码块内）无法直接插表，退到文末新段落再插入
+                editor
+                  .chain()
+                  .focus('end')
+                  .insertContent('<p></p>')
+                  .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                  .run();
+              }
+              if (!editor.isActive('table')) {
+                let seenTables = 0;
+                let targetCellPos: number | null = null;
+                editor.state.doc.descendants((node, pos) => {
+                  if (targetCellPos !== null) return false;
+                  if (node.type.name === 'table') {
+                    seenTables += 1;
+                    if (seenTables > prevTableCount) {
+                      node.descendants((child, relPos) => {
+                        if (targetCellPos !== null) return false;
+                        if (child.type.name === 'paragraph') {
+                          targetCellPos = pos + 1 + relPos + 1;
+                          return false;
+                        }
+                        return true;
+                      });
+                    }
+                    return false;
+                  }
+                  return true;
+                });
+                if (targetCellPos !== null) {
+                  editor.chain().focus().setTextSelection(targetCellPos).run();
+                }
+              }
+            }}
+            className={btnCls(inTable)}
+            style={btnStyle(inTable)}
+            title="插入 3×3 表格（也支持直接粘贴 Excel/WPS 表格）"
           >
             <Table2 className="w-3.5 h-3.5" />
           </button>
@@ -345,7 +574,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
             onClick={() => fileInputRef.current?.click()}
             className={btnCls(false)}
             style={btnStyle(false)}
-            title="插入本地图片（亦支持直接 Ctrl+V 粘贴截图）"
+            title="插入本地图片（支持直接 Ctrl+V 粘贴截图或拖拽图片到正文）"
           >
             <ImagePlus className="w-3.5 h-3.5" />
           </button>
@@ -368,7 +597,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
               onClick={() => onInsertQuickNote('question')}
               className="px-1.5 py-0.5 rounded-md border hover:bg-rose-500/15 cursor-pointer"
               style={{ borderColor: 'var(--koka-border-strong)' }}
-              title="在文末插入问题批注块"
+              title="插入问题批注块（也可右键正文段落）"
             >
               ❓
             </button>
@@ -377,7 +606,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
               onClick={() => onInsertQuickNote('disagreement')}
               className="px-1.5 py-0.5 rounded-md border hover:bg-blue-500/15 cursor-pointer"
               style={{ borderColor: 'var(--koka-border-strong)' }}
-              title="在文末插入分歧批注块"
+              title="插入分歧批注块（也可右键正文段落）"
             >
               ⁉️
             </button>
@@ -386,7 +615,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
               onClick={() => onInsertQuickNote('tip')}
               className="px-1.5 py-0.5 rounded-md border hover:bg-amber-500/15 cursor-pointer"
               style={{ borderColor: 'var(--koka-border-strong)' }}
-              title="在文末插入提示块"
+              title="插入提示块（也可右键正文段落）"
             >
               ✦
             </button>
@@ -394,9 +623,92 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
         </div>
       )}
 
+      {/* 光标在表格内时自动显示的表内工具条（还原 KOKA-MKEditor §3.3） */}
+      {editor && inTable && (
+        <div
+          data-testid="doc-table-toolbar"
+          className="px-4 py-1 border-b flex items-center gap-1.5 flex-wrap shrink-0 text-[11px] select-none"
+          style={{
+            backgroundColor: 'var(--koka-bg-elevated)',
+            borderColor: 'var(--koka-border)'
+          }}
+        >
+          <span className="font-semibold opacity-70 mr-1 inline-flex items-center gap-1">
+            <Table2 className="w-3 h-3" style={{ color: 'var(--koka-accent)' }} />
+            <span>表内工具</span>
+          </span>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().addRowAfter().run()}
+            className="px-2 py-0.5 rounded border hover:bg-slate-500/15 inline-flex items-center gap-1 cursor-pointer"
+            style={{ borderColor: 'var(--koka-border-strong)' }}
+          >
+            <Rows2 className="w-3 h-3" /> ＋行
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().addColumnAfter().run()}
+            className="px-2 py-0.5 rounded border hover:bg-slate-500/15 inline-flex items-center gap-1 cursor-pointer"
+            style={{ borderColor: 'var(--koka-border-strong)' }}
+          >
+            <Columns2 className="w-3 h-3" /> ＋列
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().deleteRow().run()}
+            className="px-2 py-0.5 rounded border hover:bg-slate-500/15 cursor-pointer"
+            style={{ borderColor: 'var(--koka-border-strong)' }}
+          >
+            −行
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().deleteColumn().run()}
+            className="px-2 py-0.5 rounded border hover:bg-slate-500/15 cursor-pointer"
+            style={{ borderColor: 'var(--koka-border-strong)' }}
+          >
+            −列
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (convertActiveTableToText(editor)) {
+                onNotifyRef.current?.('已将表格转为普通段落（可 Ctrl+Z 撤销）', 'info');
+              }
+            }}
+            className="px-2 py-0.5 rounded border hover:bg-slate-500/15 inline-flex items-center gap-1 cursor-pointer"
+            style={{ borderColor: 'var(--koka-border-strong)' }}
+            title="将整张表格按行转为普通文本段落"
+          >
+            <Type className="w-3 h-3" /> 转文本
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().deleteTable().run()}
+            className="px-2 py-0.5 rounded border border-rose-500/40 text-rose-400 hover:bg-rose-500/15 inline-flex items-center gap-1 cursor-pointer ml-auto"
+          >
+            <Trash2 className="w-3 h-3" /> 删除表格
+          </button>
+        </div>
+      )}
+
       {/* Tiptap 编辑滚动区 */}
-      <div className="flex-1 overflow-y-auto koka-doc-tiptap">
-        <div className="max-w-[820px] mx-auto px-7 sm:px-10 py-8 pb-24">
+      <div
+        ref={scrollContainerRef}
+        onContextMenu={handleEditorContextMenu}
+        className="flex-1 overflow-y-auto koka-doc-tiptap"
+      >
+        <div
+          className={`${
+            wideWidth ? 'max-w-none px-6 sm:px-10' : 'max-w-[860px] mx-auto px-7 sm:px-10'
+          } py-8 pb-24 transition-all`}
+        >
           {frontmatterPrefix && (
             <div
               className="mb-4 px-3 py-1.5 rounded-lg border text-[11px] opacity-70"
@@ -411,6 +723,86 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
           <EditorContent editor={editor} />
         </div>
       </div>
+
+      {/* 编辑态正文右键快捷批注菜单（还原 KOKA-MKEditor §4.1） */}
+      {contextMenu && (
+        <div
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-50 w-52 rounded-xl border shadow-2xl p-1.5 space-y-0.5 text-xs select-none"
+          data-testid="doc-rich-context-menu"
+        >
+          <div
+            className="rounded-lg p-1 space-y-0.5"
+            style={{
+              backgroundColor: 'var(--koka-bg-elevated)',
+              borderColor: 'var(--koka-border-strong)',
+              color: 'var(--koka-text-main)'
+            }}
+          >
+            <div className="px-2 py-1 text-[10px] font-semibold opacity-65">
+              {contextMenu.selectedText ? '针对所选原文插入批注' : '针对当前段落插入批注'}
+            </div>
+            {(
+              [
+                { kind: 'question', label: '❓ 插入问题批注' },
+                { kind: 'disagreement', label: '⁉️ 插入分歧批注' },
+                { kind: 'tip', label: '✦ 插入写作提示' }
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.kind}
+                type="button"
+                onClick={() => {
+                  const quote = (contextMenu.selectedText || contextMenu.paragraphText).slice(0, 200) || undefined;
+                  onInsertQuickNote(item.kind, quote);
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-slate-500/15 cursor-pointer"
+              >
+                {item.label}
+              </button>
+            ))}
+
+            {contextMenu.canConvertParagraph && (
+              <>
+                <div className="my-1 border-t" style={{ borderColor: 'var(--koka-border)' }} />
+                <div className="px-2 py-1 text-[10px] font-semibold opacity-65">整段转为批注块</div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    convertCurrentParagraphToNote('question');
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-slate-500/15 cursor-pointer"
+                >
+                  ❓ 转为问题批注
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    convertCurrentParagraphToNote('disagreement');
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-slate-500/15 cursor-pointer"
+                >
+                  ⁉️ 转为分歧批注
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    convertCurrentParagraphToNote('tip');
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-slate-500/15 cursor-pointer"
+                >
+                  ✦ 转为提示批注
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

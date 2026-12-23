@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ListTree, X } from 'lucide-react';
 import type { HeadingEntry, PreviewNote } from '../core/notes';
 
@@ -17,10 +17,12 @@ export const DocOutlinePane: React.FC<DocOutlinePaneProps> = ({
   onJumpToHeading,
   onClose
 }) => {
-  // 仅展示 H1–H3 主大纲层级，保持导航紧凑清晰
+  const [includeH3, setIncludeH3] = useState(true);
+
+  // 支持原版 H1–H2 / H1–H3 紧凑层级切换
   const visibleHeadings = useMemo(
-    () => headings.filter((h) => h.level <= 3),
-    [headings]
+    () => headings.filter((h) => h.level <= (includeH3 ? 3 : 2)),
+    [headings, includeH3]
   );
 
   // 计算每个标题区间内的批注数量
@@ -54,17 +56,40 @@ export const DocOutlinePane: React.FC<DocOutlinePaneProps> = ({
       >
         <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide uppercase opacity-75">
           <ListTree className="w-3.5 h-3.5" />
-          <span>大纲 (H1–H3)</span>
+          <span>大纲</span>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-0.5 rounded hover:bg-slate-500/15 opacity-65 hover:opacity-100 cursor-pointer"
-          title="收起大纲竖条"
-          aria-label="收起大纲"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setIncludeH3((prev) => !prev)}
+            className="px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-pointer transition-colors"
+            style={
+              includeH3
+                ? {
+                    backgroundColor: 'var(--koka-accent-soft)',
+                    borderColor: 'var(--koka-accent)',
+                    color: 'var(--koka-accent-text)'
+                  }
+                : {
+                    backgroundColor: 'transparent',
+                    borderColor: 'var(--koka-border-strong)',
+                    color: 'var(--koka-text-muted)'
+                  }
+            }
+            title={includeH3 ? '当前显示 H1–H3，点击仅看 H1–H2' : '当前仅显示 H1–H2，点击展开 H3'}
+          >
+            H3
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-0.5 rounded hover:bg-slate-500/15 opacity-65 hover:opacity-100 cursor-pointer"
+            title="收起大纲竖条"
+            aria-label="收起大纲"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       <nav className="flex-1 overflow-y-auto p-2 space-y-0.5" aria-label="文档标题大纲">

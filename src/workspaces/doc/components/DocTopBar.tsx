@@ -15,7 +15,9 @@ import {
   GitBranch,
   Link2,
   ListTree,
+  Maximize2,
   MessageSquareText,
+  Minimize2,
   Moon,
   Package,
   PanelLeft,
@@ -53,12 +55,14 @@ interface DocTopBarProps {
   sidebarOpen: boolean;
   outlineOpen: boolean;
   notesPanelOpen: boolean;
+  wideWidth: boolean;
   gitDrawerOpen: boolean;
   findOpen: boolean;
   gitStatus: DocGitStatus | null;
   onToggleSidebar: () => void;
   onToggleOutline: () => void;
   onToggleNotesPanel: () => void;
+  onToggleWideWidth: () => void;
   onToggleGitDrawer: () => void;
   onToggleFind: () => void;
   onSave: () => void;
@@ -91,12 +95,14 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
   sidebarOpen,
   outlineOpen,
   notesPanelOpen,
+  wideWidth,
   gitDrawerOpen,
   findOpen,
   gitStatus,
   onToggleSidebar,
   onToggleOutline,
   onToggleNotesPanel,
+  onToggleWideWidth,
   onToggleGitDrawer,
   onToggleFind,
   onSave,
@@ -507,9 +513,9 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
           >
             {(
               [
-                { id: 'reading', label: '批注阅读', icon: BookOpen },
-                { id: 'rich', label: '富文本编辑', icon: PenLine },
-                { id: 'source', label: 'Markdown 源码', icon: Code2 }
+                { id: 'reading', label: '批注阅读', icon: BookOpen, hint: '批注阅读模式 (Ctrl+E 快速互切)' },
+                { id: 'rich', label: '富文本编辑', icon: PenLine, hint: '原位富文本编辑 (Ctrl+E 快速互切)' },
+                { id: 'source', label: 'Markdown 源码', icon: Code2, hint: '纯文本 Markdown 源码模式' }
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -520,6 +526,7 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  title={tab.hint}
                   onClick={() => onChangeViewMode(tab.id)}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     active ? 'text-white shadow-sm' : 'opacity-75 hover:opacity-100'
@@ -657,6 +664,28 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
             </div>
           )}
         </div>
+
+        {!isTypstFile && (
+          <button
+            type="button"
+            data-testid="doc-wide-width-toggle"
+            onClick={onToggleWideWidth}
+            className={iconBtnClass(wideWidth)}
+            style={
+              wideWidth
+                ? {
+                    backgroundColor: 'var(--koka-accent-soft)',
+                    borderColor: 'var(--koka-accent)',
+                    color: 'var(--koka-accent-text)'
+                  }
+                : iconBtnStyle(false)
+            }
+            title={wideWidth ? '当前整宽显示，点击切回 860px 舒适阅读栏' : '切换为整宽显示'}
+            aria-label="切换整宽显示"
+          >
+            {wideWidth ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+        )}
 
         <button
           type="button"

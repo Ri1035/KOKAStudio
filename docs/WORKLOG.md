@@ -4,6 +4,20 @@
 
 ---
 
+## 2026-12-24 — `v1.7` 文档批注（`KOKA-MKEditor`）原型交互深度还原交付
+
+- **核心交付与实机抓 Bug 收获**：
+  - 实机测试当场捕获并根治 `DocRichEditor` 中带 YAML Frontmatter 文档每次编辑多拼 `\n` 导致 `setContent` 重建、**光标跳回首行**的 P0 缺陷。
+  - 修复 `Underline` 未注册与 `handlePaste` 闭包 `editor = null` 失效问题；新增拖图落盘 `assets/`、Excel/WPS 制表符粘贴自动转表、表内操作工具条（含「转文本」）与编辑态正文右键插批注/转批注。
+  - 对齐 `KOKA-MKEditor v6.8` 高频交互：2 秒防抖自动保存 + 切文档/切视图/退出屏障保护、`Ctrl+E` 阅读/编辑互切与滚动比例继承、三态连线（当前/全部/关闭，默认当前）、三档分块视图（H2/H1/平铺）、无原文筛选、一键复制 Markdown 批注清单、侧栏/正文编号开关、同节 ↑/↓ 排序、回复并替换（`⇄`）、收起侧栏右下角「显示批注 N」胶囊、整宽切换、大纲 `H3` 切换与独立字数统计浮窗。
+- **自验证记录**：
+  - `npm test`：134 files / 1,004 tests passed；`tsc --noEmit` & `npm run build`：0 errors。
+  - `cargo test --workspace`：133 tests passed；`cargo clippy --workspace --all-targets -- -D warnings`：0 warnings。
+  - `npm run verify:clean`：`v1.7` 合规通过。
+  - `ego-browser` 实机逐项验证通过（含 Frontmatter 打字不跳光标与插表瞬间唤出表内工具条并成功转文本）。
+
+---
+
 ## 2026-12-24 — `v1.6` 全局选字与退出屏障根治 + 游戏构建主题全穿透交付
 
 - **背景与专项体检**：对照三个只读源仓库并结合 `ego-browser` 实机交互巡检，形成 [docs/UX-PARITY-AUDIT.md](UX-PARITY-AUDIT.md)，按 `v1.6` → `v1.8` 分阶段推进原型还原与 UX 精磨。

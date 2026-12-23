@@ -25,6 +25,8 @@ interface DocReadingViewProps {
   notes: PreviewNote[];
   activeNoteId: string | null;
   hoveredNoteId: string | null;
+  showBodyIndexBadges?: boolean;
+  wideWidth?: boolean;
   findQuery: string;
   findCaseSensitive: boolean;
   currentFindIndex: number;
@@ -34,6 +36,7 @@ interface DocReadingViewProps {
   onAnchorsReady: (snapshot: ReadingAnchorSnapshot) => void;
   onActiveHeadingChange: (line: number | null) => void;
   onScrollLayout: () => void;
+  onToggleTaskCheckbox?: (taskIndex: number) => void;
   onCreateSelectionNote: (
     kind: Exclude<PreviewNoteKind, 'answer'>,
     text: string,
@@ -47,6 +50,7 @@ interface SelectionPopoverState {
   occurrence: number;
   left: number;
   top: number;
+  placeBelow: boolean;
   composingKind: Exclude<PreviewNoteKind, 'answer'> | null;
   draftText: string;
 }
@@ -143,6 +147,8 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
   notes,
   activeNoteId,
   hoveredNoteId,
+  showBodyIndexBadges = false,
+  wideWidth = false,
   findQuery,
   findCaseSensitive,
   currentFindIndex,
@@ -152,6 +158,7 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
   onAnchorsReady,
   onActiveHeadingChange,
   onScrollLayout,
+  onToggleTaskCheckbox,
   onCreateSelectionNote
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -187,7 +194,7 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
 
     for (const note of notes) {
       const idxNum = noteIndexMap.get(note.id);
-      const badgeText = idxNum ? String(idxNum) : undefined;
+      const badgeText = showBodyIndexBadges && idxNum ? String(idxNum) : undefined;
       if (note.quote) {
         const range = findQuoteRange(el, note.quote, note.quoteOccurrence);
         if (range) {
@@ -215,7 +222,7 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
       positionAnchorByNoteId,
       quoteFoundByNoteId
     });
-  }, [renderedHtml, notes, noteIndexMap, findQuery, findCaseSensitive, currentFindIndex]);
+  }, [renderedHtml, notes, noteIndexMap, showBodyIndexBadges, findQuery, findCaseSensitive, currentFindIndex]);
 
   // 轻量同步激活/悬停高亮态，不触发 DOM 重建
   useEffect(() => {
@@ -276,14 +283,19 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
     }
 
     const relLeft = rect.left + rect.width / 2 - containerRect.left;
-    const relTop = rect.top - containerRect.top + containerEl.scrollTop - 10;
-    const clampedLeft = Math.max(150, Math.min(containerEl.clientWidth - 150, relLeft));
+    const viewportSpaceAbove = rect.top - containerRect.top;
+    const placeBelow = viewportSpaceAbove < 64;
+    const relTop = placeBelow
+      ? rect.bottom - containerRect.top + containerEl.scrollTop + 10
+      : rect.top - containerRect.top + containerEl.scrollTop - 10;
+    const clampedLeft = Math.max(160, Math.min(containerEl.clientWidth - 160, relLeft));
 
     setSelectionPopover({
       quote: rawText.slice(0, 220),
       occurrence,
       left: clampedLeft,
-      top: Math.max(46, relTop),
+      top: Math.max(12, relTop),
+      placeBelow,
       composingKind: null,
       draftText: ''
     });
@@ -313,6 +325,16 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
 
   const handleProseClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
+    const taskBox = target?.closest<HTMLElement>('.koka-task-box');
+    if (taskBox && proseRef.current && onToggleTaskCheckbox) {
+      e.stopPropagation();
+      const allBoxes = Array.from(proseRef.current.querySelectorAll<HTMLElement>('.koka-task-box'));
+      const idx = allBoxes.indexOf(taskBox);
+      if (idx >= 0) {
+        onToggleTaskCheckbox(idx);
+      }
+      return;
+    }
     const hit = target?.closest<HTMLElement>('mark.koka-note-hit, .koka-note-hit-index');
     if (hit?.dataset.noteId) {
       e.stopPropagation();
@@ -360,7 +382,12 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
       }}
       className="flex-1 min-h-0 overflow-y-auto relative"
     >
-      <div ref={wrapperRef} className="max-w-[820px] mx-auto px-7 sm:px-10 py-8 pb-28 relative">
+      <div
+        ref={wrapperRef}
+        className={`${
+          wideWidth ? 'max-w-none px-6 sm:px-10' : 'max-w-[860px] mx-auto px-7 sm:px-10'
+        } py-8 pb-28 relative transition-all`}
+      >
         {/* 可选 Frontmatter 元信息条 */}
         {frontmatterEntries.length > 0 && (
           <div
@@ -390,7 +417,7 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
           onClick={handleProseClick}
           onMouseOver={handleProseMouseOver}
           onMouseOut={handleProseMouseOut}
-          className="md koka-doc-prose"
+          className="md koka-doc-prose select-text"
         />
       </div>
 
@@ -401,7 +428,7 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
           style={{
             left: `${selectionPopover.left}px`,
             top: `${selectionPopover.top}px`,
-            transform: 'translate(-50%, -100%)'
+            transform: selectionPopover.placeBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)'
           }}
           className="absolute z-40"
         >

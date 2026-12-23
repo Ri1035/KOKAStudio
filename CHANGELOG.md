@@ -2,6 +2,26 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.7 (2026-12-24)
+
+### 新增与原型还原（「文档批注 · `KOKA-MKEditor`」深度交互对齐）
+- **富文本编辑器四大痛点根治与原版交互还原（[DocRichEditor.tsx](src/workspaces/doc/components/DocRichEditor.tsx)）**：
+  - 修复带 YAML Frontmatter 文档在原位编辑时每次输入多拼空行触发 `setContent` 导致**光标跳回首行**的隐蔽 P0 Bug。
+  - 注册 `@tiptap/extension-underline` 恢复下划线格式按钮；改用 `editorRef` 彻底修复 `handlePaste` 闭包捕获 `null` 导致截图粘贴失效；补齐拖拽本地图片直接落盘 `assets/` 与 **Excel / WPS 制表符粘贴自动转为 GFM 表格**。
+  - 新增**表内上下文工具条**（`＋行` / `＋列` / `−行` / `−列` / `转文本` / `删除表格`），插入表格后自动落焦首格即时唤出；新增**富文本编辑态正文右键菜单**（插入问题/分歧/提示批注、普通段落整段转为批注块）。
+- **无感自动保存、`Ctrl+E` 与统一退出屏障（[DocWorkspace.tsx](src/workspaces/doc/DocWorkspace.tsx)）**：
+  - 实装 2 秒防抖自动保存（带乐观并发 `mtime` 冲突保护与状态栏 `已保存 · HH:mm:ss` 显示）、切换文档与切离编辑前自动落盘，并接入三工作台统一退出/托盘落盘屏障 `quitBarrier`。
+  - 还原 **`Ctrl+E`** 快捷键在「批注阅读 ↔ 富文本编辑」间丝滑互切并继承滚动进度；支持阅读态直接点击勾选正文任务清单复选框；划词浮条自动防顶部越界翻转；大纲新增 `H3` 开关与点击跳转 1.2s 柔和脉冲高亮。
+- **右侧批注协作栏全功能对齐（[DocNotesPanel.tsx](src/workspaces/doc/components/DocNotesPanel.tsx)、[docHelpers.ts](src/workspaces/doc/core/docHelpers.ts)）**：
+  - 连线升级为原版三态循环：**连线: 当前（默认清爽）→ 全部 → 关闭**；编辑态点击批注卡片可自动滚动定位至对应引用块并脉冲高亮。
+  - 新增三档批注分块视图（**按二级分块 / 按一级分块 / 全部平铺**，带小节折叠条）、**只看无原文**筛选、一键**复制批注 Markdown 清单**、**侧栏/正文编号独立开关**、同节批注**上移/下移排序（↑/↓）**、**回复并替换原文（`⇄`）**、替换面板回复快速填入，以及收起批注栏后右下角**「显示批注 N」悬浮恢复胶囊**。
+  - 顶栏新增**整宽显示切换**，底部状态栏点击字数区弹出**独立字数统计明细浮窗**；所有批注视图偏好持久化至本地。
+
+### 测试与验证
+- 前端 Vitest 提升至 **134 文件 / 1,004 项单测全绿**（新增 [v17DocParity.test.ts](tests/doc/v17DocParity.test.ts) 6 项）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust `cargo test --workspace` **133 / 133 项单测全绿**，`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `node scripts/verify-clean.mjs` 合规通过；`ego-browser` 实机验收三态连线循环、三档分块、收起悬浮胶囊、整宽切换、独立字数浮窗、`Ctrl+E` 互切、Frontmatter 输入不跳光标、插表即唤表内工具条与表格转文本全部通过。
+
 ## v1.6 (2026-12-24)
 
 ### 修复与体验优化

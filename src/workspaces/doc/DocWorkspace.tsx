@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, MessageSquareText, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import './doc.css';
 import { countMarkdown } from '@studio/shared/editor/wordCount';
 import { useStudioStore } from '@studio/shared/shell/studioStore';
+import { registerWorkspaceFlushHandler } from '@studio/shared/shell/quitBarrier';
 import { useStudioAiStore } from '@studio/shared/ai/studioAiStore';
 import { useIpWorkspaceStore } from '@studio/shared/workspace-link/ipWorkspaceStore';
 import type { DocReviewSuggestion } from '@studio/shared/ai/docAiReview';
@@ -29,10 +30,19 @@ import {
   appendReply,
   deleteBlock,
   insertNoteBlock,
+  moveBlock,
   replaceQuoteInDocument,
+  replyAndReplace,
   toggleReplyAccepted,
   updateBlock
 } from './core/blockEdit';
+import {
+  formatDocClockNow,
+  nextLineDisplayMode,
+  toggleTaskCheckboxAtIndex,
+  type LineDisplayMode,
+  type NoteGroupMode
+} from './core/docHelpers';
 import { buildAnnotatedHtml, buildZip, placeholderImages } from './core/exportMd';
 import { renderReadingMarkdown } from './core/markdownRender';
 import { DocTopBar, type DocViewMode } from './components/DocTopBar';
@@ -108,6 +118,68 @@ function triggerBrowserDownload(filename: string, data: BlobPart, mime: string):
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
+const DOC_UI_PREFS_KEY = 'kokastudio.doc.ui.prefs.v1';
+
+interface DocUiPrefs {
+  lineMode: LineDisplayMode;
+  groupMode: NoteGroupMode;
+  showSidebarNumbers: boolean;
+  showBodyNumbers: boolean;
+  wideWidth: boolean;
+  notesPanelOpen: boolean;
+}
+
+const DEFAULT_DOC_UI_PREFS: DocUiPrefs = {
+  lineMode: 'current',
+  groupMode: 'h2',
+  showSidebarNumbers: true,
+  showBodyNumbers: false,
+  wideWidth: false,
+  notesPanelOpen: true
+};
+
+function loadDocUiPrefs(): DocUiPrefs {
+  try {
+    const raw = localStorage.getItem(DOC_UI_PREFS_KEY);
+    if (!raw) return DEFAULT_DOC_UI_PREFS;
+    const parsed = JSON.parse(raw) as Partial<DocUiPrefs>;
+    return {
+      lineMode:
+        parsed.lineMode === 'current' || parsed.lineMode === 'all' || parsed.lineMode === 'off'
+          ? parsed.lineMode
+          : 'current',
+      groupMode:
+        parsed.groupMode === 'h2' || parsed.groupMode === 'h1' || parsed.groupMode === 'flat'
+          ? parsed.groupMode
+          : 'h2',
+      showSidebarNumbers: typeof parsed.showSidebarNumbers === 'boolean' ? parsed.showSidebarNumbers : true,
+      showBodyNumbers: typeof parsed.showBodyNumbers === 'boolean' ? parsed.showBodyNumbers : false,
+      wideWidth: typeof parsed.wideWidth === 'boolean' ? parsed.wideWidth : false,
+      notesPanelOpen: typeof parsed.notesPanelOpen === 'boolean' ? parsed.notesPanelOpen : true
+    };
+  } catch {
+    return DEFAULT_DOC_UI_PREFS;
+  }
+}
+
+function saveDocUiPrefs(prefs: DocUiPrefs): void {
+  try {
+    localStorage.setItem(DOC_UI_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // 忽略受限存储
+  }
+}
+
+function pulseElement(el: HTMLElement | null | undefined): void {
+  if (!el) return;
+  el.classList.remove('is-jump-highlight');
+  void el.offsetWidth;
+  el.classList.add('is-jump-highlight');
+  window.setTimeout(() => {
+    el.classList.remove('is-jump-highlight');
+  }, 1300);
+}
+
 function stripExt(relPath: string): string {
   const base = relPath.split('/').pop() || 'document';
   return base.replace(/\.[^.]+$/, '') || base;
@@ -130,10 +202,20 @@ export const DocWorkspace: React.FC = () => {
   const [savedContent, setSavedContent] = useState('');
   const [baseMtimeMs, setBaseMtimeMs] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
   const [conflictState, setConflictState] = useState<ConflictBannerState | null>(null);
 
-  // 视图与面板布局开关（按视口宽度自适应展开，确保窄屏/半屏下中央正文区永远宽敞舒适）
+  // 视图与面板布局开关（持久化偏好 + 按视口宽度自适应展开）
+  const [uiPrefs, setUiPrefs] = useState<DocUiPrefs>(() => loadDocUiPrefs());
+  const updateUiPrefs = useCallback((patch: Partial<DocUiPrefs>) => {
+    setUiPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveDocUiPrefs(next);
+      return next;
+    });
+  }, []);
+
   const [viewMode, setViewMode] = useState<DocViewMode>('reading');
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 1040
@@ -141,13 +223,18 @@ export const DocWorkspace: React.FC = () => {
   const [outlineOpen, setOutlineOpen] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 1280
   );
-  const [notesPanelOpen, setNotesPanelOpen] = useState(true);
+  const notesPanelOpen = uiPrefs.notesPanelOpen;
+  const lineMode = uiPrefs.lineMode;
+  const groupMode = uiPrefs.groupMode;
+  const showSidebarNumbers = uiPrefs.showSidebarNumbers;
+  const showBodyNumbers = uiPrefs.showBodyNumbers;
+  const wideWidth = uiPrefs.wideWidth;
   const [gitDrawerOpen, setGitDrawerOpen] = useState(false);
+  const [wordStatsOpen, setWordStatsOpen] = useState(false);
 
   // 批注交互与 SVG 连线状态
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [hoveredNoteId, setHoveredNoteId] = useState<string | null>(null);
-  const [showAllLines, setShowAllLines] = useState(true);
   const [quoteFoundByNoteId, setQuoteFoundByNoteId] = useState<Record<string, boolean>>({});
   const [activeHeadingLine, setActiveHeadingLine] = useState<number | null>(null);
   const [sourceJumpLine, setSourceJumpLine] = useState<number | null>(null);
@@ -174,7 +261,9 @@ export const DocWorkspace: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const readingScrollRef = useRef<HTMLDivElement | null>(null);
+  const richScrollRef = useRef<HTMLDivElement | null>(null);
   const notesPanelScrollRef = useRef<HTMLDivElement | null>(null);
+  const autoSaveTimerRef = useRef<number | null>(null);
   const anchorsRef = useRef<ReadingAnchorSnapshot>({
     marksByNoteId: new Map(),
     positionAnchorByNoteId: new Map(),
@@ -467,11 +556,11 @@ export const DocWorkspace: React.FC = () => {
     };
   }, [isDesktop, rootDir, refreshGitInfo, showToast]);
 
-  // 保存当前文档（含乐观并发冲突校验）
+  // 保存当前文档（含乐观并发冲突校验；silent=true 时供自动保存与切页静默落盘使用）
   const handleSave = useCallback(
-    async (forceOverwrite = false) => {
+    async (forceOverwrite = false, silent = false): Promise<boolean> => {
       const cur = latestStateRef.current;
-      if (!cur.activePath) return;
+      if (!cur.activePath) return true;
       setSaving(true);
       try {
         const res = await docAdapter.saveFile(
@@ -498,23 +587,100 @@ export const DocWorkspace: React.FC = () => {
             message: res.message || '保存时检测到文件已被外部更新，请选择载入最新版本或用草稿覆盖。'
           });
           showToast('检测到外部写入冲突，请在顶部提示条确认处理方式', 'error');
-          return;
+          return false;
         }
         setSavedContent(cur.content);
         setBaseMtimeMs(res.mtimeMs);
+        setLastSavedAt(formatDocClockNow());
         setConflictState(null);
-        showToast('文档已保存', 'success');
+        if (!silent) {
+          showToast('文档已保存', 'success');
+        }
         void refreshGitInfo(cur.rootDir, cur.activePath);
         if (cur.isTypstFile) {
           void handleCompileTypst(cur.rootDir, cur.activePath);
         }
+        return true;
       } catch (err) {
         showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+        return false;
       } finally {
         setSaving(false);
       }
     },
     [handleCompileTypst, refreshGitInfo, showToast]
+  );
+
+  // 2 秒防抖自动保存（还原 KOKA-MKEditor §3 停止输入后约 2 秒自动落盘）
+  useEffect(() => {
+    if (!dirty || !activePath || conflictState || saving) return;
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      void handleSave(false, true);
+    }, 2000);
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [dirty, activePath, content, conflictState, saving, handleSave]);
+
+  // 注册到 KOKAStudio 三工作台统一退出与托盘落盘屏障
+  useEffect(() => {
+    return registerWorkspaceFlushHandler('doc', async () => {
+      const cur = latestStateRef.current;
+      if (cur.dirty && cur.activePath) {
+        await handleSave(false, true);
+      }
+    });
+  }, [handleSave]);
+
+  // 切换文档前先自动保存脏改动，避免静默丢失编辑
+  const handleSelectFileSafe = useCallback(
+    async (relPath: string) => {
+      const cur = latestStateRef.current;
+      if (cur.activePath === relPath) return;
+      if (cur.dirty && cur.activePath && !conflictState) {
+        const savedOk = await handleSave(false, true);
+        if (!savedOk) return;
+      }
+      await openDocument(cur.rootDir, relPath);
+    },
+    [conflictState, handleSave, openDocument]
+  );
+
+  // 切换阅读/编辑/源码视图：切离编辑前自动保存，并按滚动比例平滑继承当前阅读位置
+  const handleChangeViewModeSafe = useCallback(
+    (nextMode: DocViewMode) => {
+      if (nextMode === viewMode) return;
+      const prevScroller =
+        viewMode === 'reading' ? readingScrollRef.current : viewMode === 'rich' ? richScrollRef.current : null;
+      const scrollRatio =
+        prevScroller && prevScroller.scrollHeight > prevScroller.clientHeight
+          ? prevScroller.scrollTop / (prevScroller.scrollHeight - prevScroller.clientHeight)
+          : 0;
+
+      if (latestStateRef.current.dirty && !conflictState) {
+        void handleSave(false, true);
+      }
+      setViewMode(nextMode);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const nextScroller =
+            nextMode === 'reading' ? readingScrollRef.current : nextMode === 'rich' ? richScrollRef.current : null;
+          if (nextScroller && scrollRatio > 0 && nextScroller.scrollHeight > nextScroller.clientHeight) {
+            nextScroller.scrollTop = Math.round(
+              scrollRatio * (nextScroller.scrollHeight - nextScroller.clientHeight)
+            );
+          }
+        });
+      });
+    },
+    [conflictState, handleSave, viewMode]
   );
 
   // SVG 实时原文连线绘制（经 requestAnimationFrame 节流）
@@ -523,7 +689,7 @@ export const DocWorkspace: React.FC = () => {
     const stage = stageRef.current;
     if (!svg || !stage) return;
 
-    if (viewMode !== 'reading' || !notesPanelOpen || isTypstFile) {
+    if (viewMode !== 'reading' || !notesPanelOpen || isTypstFile || lineMode === 'off') {
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       return;
     }
@@ -561,9 +727,9 @@ export const DocWorkspace: React.FC = () => {
       viewport,
       activeNoteId,
       hoveredNoteId,
-      showAllLines
+      showAllLines: lineMode === 'all'
     });
-  }, [activeNoteId, hoveredNoteId, isTypstFile, notes, notesPanelOpen, showAllLines, viewMode]);
+  }, [activeNoteId, hoveredNoteId, isTypstFile, lineMode, notes, notesPanelOpen, viewMode]);
 
   const redrawLinesNowRef = useRef(redrawLinesNow);
   redrawLinesNowRef.current = redrawLinesNow;
@@ -582,7 +748,7 @@ export const DocWorkspace: React.FC = () => {
     if (activeStudioWorkspace !== 'doc') return;
     redrawLinesNow();
     scheduleRedrawLines();
-  }, [activeStudioWorkspace, redrawLinesNow, scheduleRedrawLines, sidebarOpen, outlineOpen, notesPanelOpen, viewMode, notes, activeNoteId, hoveredNoteId, showAllLines]);
+  }, [activeStudioWorkspace, redrawLinesNow, scheduleRedrawLines, sidebarOpen, outlineOpen, notesPanelOpen, viewMode, notes, activeNoteId, hoveredNoteId, lineMode, wideWidth, groupMode]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -612,11 +778,20 @@ export const DocWorkspace: React.FC = () => {
       if (studio.activeWorkspace !== 'doc' || studio.switcherOpen || studio.studioSettingsOpen) {
         return;
       }
+      if (e.key === 'Escape' && wordStatsOpen) {
+        e.preventDefault();
+        setWordStatsOpen(false);
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 's') {
         e.preventDefault();
-        void handleSave(false);
+        void handleSave(false, false);
+      } else if (key === 'e' && !latestStateRef.current.isTypstFile) {
+        // 对齐 KOKA-MKEditor §3：Ctrl+E 在批注阅读与原位富文本编辑之间切换（切换前自动保存）
+        e.preventDefault();
+        handleChangeViewModeSafe(viewMode === 'reading' ? 'rich' : 'reading');
       } else if (key === 'f') {
         e.preventDefault();
         setFindOpen(true);
@@ -630,7 +805,7 @@ export const DocWorkspace: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSave]);
+  }, [handleChangeViewModeSafe, handleSave, viewMode, wordStatsOpen]);
 
   // 批注纯逻辑写回操作
   const applyBlockEdit = useCallback(
@@ -656,18 +831,18 @@ export const DocWorkspace: React.FC = () => {
       quote: string,
       quoteOccurrence: number
     ) => {
-      const ok = applyBlockEdit(
+      // 遵循原版 §4.6：尊重用户的批注栏收起偏好，收起时不强行弹出
+      applyBlockEdit(
         insertNoteBlock(content, { kind, text, quote, quoteOccurrence }),
         '已写入划词批注'
       );
-      if (ok && !notesPanelOpen) setNotesPanelOpen(true);
     },
-    [applyBlockEdit, content, notesPanelOpen]
+    [applyBlockEdit, content]
   );
 
   const handleCreateStandaloneNote = useCallback(
-    (kind: Exclude<PreviewNoteKind, 'answer'>, text: string) => {
-      applyBlockEdit(insertNoteBlock(content, { kind, text }), '已新增批注');
+    (kind: Exclude<PreviewNoteKind, 'answer'>, text: string, quote?: string) => {
+      applyBlockEdit(insertNoteBlock(content, { kind, text, quote }), '已新增批注');
     },
     [applyBlockEdit, content]
   );
@@ -689,11 +864,41 @@ export const DocWorkspace: React.FC = () => {
     [applyBlockEdit, content]
   );
 
+  const handleMoveNote = useCallback(
+    (blockIndex: number, direction: 'up' | 'down') => {
+      applyBlockEdit(
+        moveBlock(content, blockIndex, direction),
+        direction === 'up' ? '已将批注上移' : '已将批注下移'
+      );
+    },
+    [applyBlockEdit, content]
+  );
+
   const handleAppendReply = useCallback(
     (blockIndex: number, text: string) => {
       applyBlockEdit(appendReply(content, blockIndex, text), '已追加回复');
     },
     [applyBlockEdit, content]
+  );
+
+  const handleReplyAndReplace = useCallback(
+    (blockIndex: number, text: string, quoteOccurrence: number) => {
+      applyBlockEdit(
+        replyAndReplace(content, blockIndex, text, quoteOccurrence),
+        '已回复并替换正文原文（自动标为 ✅ 已采纳）'
+      );
+    },
+    [applyBlockEdit, content]
+  );
+
+  const handleToggleTaskCheckbox = useCallback(
+    (taskIndex: number) => {
+      const next = toggleTaskCheckboxAtIndex(latestStateRef.current.content, taskIndex);
+      if (next !== null) {
+        setContent(next);
+      }
+    },
+    []
   );
 
   const handleToggleReplyAccepted = useCallback(
@@ -759,40 +964,72 @@ export const DocWorkspace: React.FC = () => {
   );
 
   // 点击批注正文高亮 -> 右侧对应卡片平滑滚入视口
-  const handleSelectNoteFromBody = useCallback((noteId: string) => {
-    setActiveNoteId(noteId);
-    setNotesPanelOpen(true);
-    window.requestAnimationFrame(() => {
-      const card = notesPanelScrollRef.current?.querySelector<HTMLElement>(
-        `[data-note-card-id="${noteId}"]`
-      );
-      card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-  }, []);
+  const handleSelectNoteFromBody = useCallback(
+    (noteId: string) => {
+      setActiveNoteId(noteId);
+      if (!notesPanelOpen) {
+        updateUiPrefs({ notesPanelOpen: true });
+      }
+      window.requestAnimationFrame(() => {
+        const card = notesPanelScrollRef.current?.querySelector<HTMLElement>(
+          `[data-note-card-id="${noteId}"]`
+        );
+        card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    },
+    [notesPanelOpen, updateUiPrefs]
+  );
 
-  // 点击右侧卡片原文 -> 中央正文对应高亮或位置锚点平滑滚入视口
+  // 点击右侧卡片原文 -> 阅读态滚到对应高亮/位置锚点；富文本编辑态滚到对应批注引用块并脉冲高亮
   const handleJumpToQuote = useCallback(
     (noteId: string) => {
+      if (viewMode === 'rich') {
+        const targetNote = notes.find((n) => n.id === noteId);
+        if (!targetNote) return;
+        const blocks = Array.from(
+          document.querySelectorAll<HTMLElement>('.ws-doc .ProseMirror blockquote')
+        );
+        const probe = (targetNote.text || targetNote.quote || '').slice(0, 18).trim();
+        const hit =
+          (probe ? blocks.find((b) => (b.textContent ?? '').includes(probe)) : null) ??
+          blocks[targetNote.blockIndex] ??
+          null;
+        if (hit) {
+          hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          pulseElement(hit);
+          return;
+        }
+      }
+      if (viewMode === 'source') {
+        const targetNote = notes.find((n) => n.id === noteId);
+        if (targetNote) {
+          setSourceJumpLine(targetNote.line);
+          window.setTimeout(() => setSourceJumpLine(null), 150);
+          return;
+        }
+      }
       if (viewMode !== 'reading') {
-        setViewMode('reading');
+        handleChangeViewModeSafe('reading');
       }
       window.requestAnimationFrame(() => {
         const marks = anchorsRef.current.marksByNoteId.get(noteId);
         const targetEl = marks?.[0] ?? anchorsRef.current.positionAnchorByNoteId.get(noteId);
         targetEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        pulseElement(targetEl);
         scheduleRedrawLines();
       });
     },
-    [scheduleRedrawLines, viewMode]
+    [handleChangeViewModeSafe, notes, scheduleRedrawLines, viewMode]
   );
 
-  // 点击大纲标题 -> 精准滚动定位
+  // 点击大纲标题 -> 精准滚动定位 + 柔和脉冲高亮
   const handleJumpToHeading = useCallback(
     (line: number) => {
       setActiveHeadingLine(line);
       if (viewMode === 'reading') {
         const el = readingScrollRef.current?.querySelector<HTMLElement>(`[data-heading-line="${line}"]`);
         el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        pulseElement(el);
       } else if (viewMode === 'source') {
         setSourceJumpLine(line);
         window.setTimeout(() => setSourceJumpLine(null), 150);
@@ -804,6 +1041,7 @@ export const DocWorkspace: React.FC = () => {
           );
           const hit = allH.find((el) => (el.textContent ?? '').trim() === headingEntry.text);
           hit?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          pulseElement(hit);
         }
       }
     },
@@ -1042,19 +1280,21 @@ export const DocWorkspace: React.FC = () => {
         isDesktop={isDesktop}
         isTypstFile={isTypstFile}
         viewMode={viewMode}
-        onChangeViewMode={setViewMode}
+        onChangeViewMode={handleChangeViewModeSafe}
         dirty={dirty}
         saving={saving}
         noteCount={notes.length}
         sidebarOpen={sidebarOpen}
         outlineOpen={outlineOpen}
         notesPanelOpen={notesPanelOpen}
+        wideWidth={wideWidth}
         gitDrawerOpen={gitDrawerOpen}
         findOpen={findOpen}
         gitStatus={gitStatus}
         onToggleSidebar={() => setSidebarOpen((p) => !p)}
         onToggleOutline={() => setOutlineOpen((p) => !p)}
-        onToggleNotesPanel={() => setNotesPanelOpen((p) => !p)}
+        onToggleNotesPanel={() => updateUiPrefs({ notesPanelOpen: !notesPanelOpen })}
+        onToggleWideWidth={() => updateUiPrefs({ wideWidth: !wideWidth })}
         onToggleGitDrawer={() => {
           setGitDrawerOpen((prev) => {
             const next = !prev;
@@ -1063,7 +1303,7 @@ export const DocWorkspace: React.FC = () => {
           });
         }}
         onToggleFind={() => setFindOpen((p) => !p)}
-        onSave={() => void handleSave(false)}
+        onSave={() => void handleSave(false, false)}
         onSelectRootDir={() => void handleSelectRootDir()}
         onSwitchRootDir={(dir) => void loadWorkspaceRoot(dir)}
         onRemoveRecentRoot={(dir) => void handleRemoveRecentRoot(dir)}
@@ -1084,7 +1324,7 @@ export const DocWorkspace: React.FC = () => {
             activePath={activePath}
             dirtyPath={dirty ? activePath : null}
             favorites={favorites}
-            onSelectFile={(relPath) => void openDocument(rootDir, relPath)}
+            onSelectFile={(relPath) => void handleSelectFileSafe(relPath)}
             onToggleFavorite={handleToggleFavorite}
             onCreateFile={handleCreateFile}
             onRenameFile={handleRenameFile}
@@ -1186,6 +1426,8 @@ export const DocWorkspace: React.FC = () => {
                 notes={notes}
                 activeNoteId={activeNoteId}
                 hoveredNoteId={hoveredNoteId}
+                showBodyIndexBadges={showSidebarNumbers && showBodyNumbers}
+                wideWidth={wideWidth}
                 findQuery={findOpen ? findQuery : ''}
                 findCaseSensitive={findCaseSensitive}
                 currentFindIndex={currentFindIndex}
@@ -1195,15 +1437,23 @@ export const DocWorkspace: React.FC = () => {
                 onAnchorsReady={handleAnchorsReady}
                 onActiveHeadingChange={setActiveHeadingLine}
                 onScrollLayout={scheduleRedrawLines}
+                onToggleTaskCheckbox={handleToggleTaskCheckbox}
                 onCreateSelectionNote={handleCreateSelectionNote}
               />
             ) : viewMode === 'rich' ? (
               <DocRichEditor
                 markdown={content}
+                wideWidth={wideWidth}
+                scrollContainerRef={richScrollRef}
                 onChange={setContent}
                 onSaveAsset={handleSaveAsset}
-                onInsertQuickNote={(kind) =>
-                  handleCreateStandaloneNote(kind, `请在此填写${kind === 'question' ? '问题' : kind === 'disagreement' ? '分歧说明' : '提示内容'}`)
+                onNotify={showToast}
+                onInsertQuickNote={(kind, quote) =>
+                  handleCreateStandaloneNote(
+                    kind,
+                    `请在此填写${kind === 'question' ? '问题' : kind === 'disagreement' ? '分歧说明' : '提示内容'}`,
+                    quote
+                  )
                 }
               />
             ) : (
@@ -1213,6 +1463,25 @@ export const DocWorkspace: React.FC = () => {
                 highlightRange={findOpen ? currentFindRange : null}
                 jumpToLine={sourceJumpLine}
               />
+            )}
+
+            {/* 批注栏收起时的右下角悬浮恢复胶囊（还原 KOKA-MKEditor §4.6） */}
+            {!isTypstFile && !notesPanelOpen && (
+              <button
+                type="button"
+                data-testid="doc-show-notes-fab"
+                onClick={() => updateUiPrefs({ notesPanelOpen: true })}
+                className="absolute bottom-5 right-5 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border shadow-xl text-xs font-semibold backdrop-blur cursor-pointer hover:brightness-110 transition-all"
+                style={{
+                  backgroundColor: 'var(--koka-bg-elevated)',
+                  borderColor: 'var(--koka-accent)',
+                  color: 'var(--koka-accent-text)'
+                }}
+                title="展开右侧批注协作栏"
+              >
+                <MessageSquareText className="w-3.5 h-3.5" />
+                <span>显示批注 {notes.length}</span>
+              </button>
             )}
           </main>
 
@@ -1225,21 +1494,35 @@ export const DocWorkspace: React.FC = () => {
               headings={headings}
               activeNoteId={activeNoteId}
               hoveredNoteId={hoveredNoteId}
-              showAllLines={showAllLines}
+              lineMode={lineMode}
+              groupMode={groupMode}
+              showSidebarNumbers={showSidebarNumbers}
+              showBodyNumbers={showBodyNumbers}
               quoteFoundByNoteId={quoteFoundByNoteId}
               panelScrollRef={notesPanelScrollRef}
-              onToggleShowAllLines={() => setShowAllLines((p) => !p)}
+              onCycleLineMode={() => updateUiPrefs({ lineMode: nextLineDisplayMode(lineMode) })}
+              onChangeGroupMode={(nextMode) => updateUiPrefs({ groupMode: nextMode })}
+              onToggleSidebarNumbers={() =>
+                updateUiPrefs({
+                  showSidebarNumbers: !showSidebarNumbers,
+                  showBodyNumbers: showSidebarNumbers ? false : showBodyNumbers
+                })
+              }
+              onToggleBodyNumbers={() => updateUiPrefs({ showBodyNumbers: !showBodyNumbers })}
               onSelectNote={setActiveNoteId}
               onHoverNote={setHoveredNoteId}
               onJumpToQuote={handleJumpToQuote}
-              onCreateStandaloneNote={handleCreateStandaloneNote}
+              onCreateStandaloneNote={(kind, text) => handleCreateStandaloneNote(kind, text)}
               onUpdateNote={handleUpdateNote}
               onDeleteNote={handleDeleteNote}
+              onMoveNote={handleMoveNote}
               onAppendReply={handleAppendReply}
+              onReplyAndReplace={handleReplyAndReplace}
               onToggleReplyAccepted={handleToggleReplyAccepted}
               onReplaceQuote={handleReplaceQuote}
               onApplyAiSuggestion={handleApplyAiSuggestion}
               onApplyAllAiSuggestions={handleApplyAllAiSuggestions}
+              onNotify={showToast}
               onScrollLayout={scheduleRedrawLines}
             />
           )}
@@ -1274,10 +1557,73 @@ export const DocWorkspace: React.FC = () => {
         stats={wordStats}
         noteCount={notes.length}
         dirty={dirty}
+        saving={saving}
+        lastSavedAt={lastSavedAt}
         watching={watching}
         isDemoMode={!rootDir}
         gitStatus={gitStatus}
+        onOpenWordStats={() => setWordStatsOpen(true)}
       />
+
+      {/* 独立字数统计浮窗（还原 KOKA-MKEditor §3.2 统计口径） */}
+      {wordStatsOpen && (
+        <div
+          data-testid="doc-word-stats-modal"
+          className="fixed inset-0 z-[95] bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setWordStatsOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border shadow-2xl p-4 space-y-3 text-xs"
+            style={{
+              backgroundColor: 'var(--koka-bg-surface)',
+              borderColor: 'var(--koka-border-strong)',
+              color: 'var(--koka-text-main)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-sm">字数统计明细</div>
+              <button
+                type="button"
+                onClick={() => setWordStatsOpen(false)}
+                aria-label="关闭字数统计"
+                className="p-1 rounded-lg hover:bg-slate-500/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { label: '总字数（中+英词）', value: wordStats.totalWords },
+                { label: '中文字符（不含标点）', value: wordStats.chineseChars },
+                { label: '英文单词', value: wordStats.englishWords },
+                { label: '总行数', value: wordStats.lines },
+                { label: '全部字符（含标记）', value: wordStats.characters },
+                { label: '批注条数', value: notes.length }
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  className="p-2.5 rounded-xl border"
+                  style={{
+                    backgroundColor: 'var(--koka-bg-canvas)',
+                    borderColor: 'var(--koka-border)'
+                  }}
+                >
+                  <div className="text-[10.5px]" style={{ color: 'var(--koka-text-muted)' }}>
+                    {row.label}
+                  </div>
+                  <div className="text-base font-bold font-mono mt-0.5">{row.value.toLocaleString()}</div>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--koka-text-muted)' }}>
+              统计口径已自动剥离顶部 YAML Frontmatter、链接 URL 与图片地址，编辑态与阅读态数字严格一致。
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* 非阻塞轻量操作提示 */}
       {toast && (
