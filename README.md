@@ -2,8 +2,9 @@
 
 **轻小说创作 · 游戏节点构建 · Markdown/Typst 批注协作 三合一本地优先桌面工作台**
 
-> 当前状态：**正式迭代中（当前版本 `v1.1`：已上线「游戏构建」与「文档批注」双工作台，正在接入「小说创作」）**
+> 当前状态：**三合一桌面工作台正式版 `v1.2` 已落地并完成性能优先（`opt-level = 3`）Windows NSIS 安装包构建验收**
 > 工作目录：`C:\Users\29969\Desktop\KOKA\KOKAStudio`
+> 托管仓库：`https://github.com/Ri1035/KOKAStudio`
 
 ---
 
@@ -11,11 +12,11 @@
 
 `KOKAStudio` 将现有的三款独立工具整合为**同一个 Tauri v2 + Rust Workspace 桌面应用程序**，在顶层作为**三个职责独立、底层互通的一级工作台页面**运行：
 
-| 一级页面 | 来源项目 | 当前基线 | 核心场景 | 数据真源形态 |
+| 一级页面 | 来源项目 | 同步基线 | 核心场景 | 数据真源形态 |
 | --- | --- | --- | --- | --- |
-| **游戏构建** | `game-canvas`（节点地图-KOKA） | `v2.9` + 安全审查加固（持续微调中） | 独立游戏系统策划、宽屏数值表、具名端口连线、流程推演与编码施工包 | 项目目录 `project.json` + `assets/` + `exports/` + `.snapshots/` |
-| **文档批注** | `KOKA-MKEditor` | `v6.8`（功能已完成） | 论文 / 技术文档 / AI 实时写盘刷新、右侧批注栏与原文连线、AutoGit、Typst 预览 | 任意本地 Markdown / Typst 文件夹（批注以标准引用块内嵌于正文） |
-| **小说创作** | `WOC-Studio-Ri` | `v6.2`（功能已完成） | 轻小说长篇写作、世界观实体库、7 档时间线与按日大事年表、连续性体检、多格式出版导出 | 多文件 Markdown Vault（YAML frontmatter）+ `.ocstudio/` 元数据 |
+| **游戏构建**（默认启动页） | `game-canvas`（节点地图-KOKA） | `v3.0` | 独立游戏系统策划、宽屏数值表、多选对齐编排、外部 JSON/CSV 数据表同步与编码施工包 | 项目目录 `project.json` + `assets/` + `exports/` + `.snapshots/` |
+| **文档批注** | `KOKA-MKEditor`（洁净室重构） | `v6.8` | Markdown / Typst 实时监听审稿、正文内嵌批注块、四栏自适应布局、SVG 原文贝塞尔连线与原生 Git/Typst | 任意本地 Markdown / Typst 文件夹（批注以标准引用块内嵌于正文） |
+| **小说创作** | `WOC-Studio-Ri` | `v6.2` | 轻小说长篇写作、世界观实体库、7 档时间线与按日大事年表、关系图、画布、灵感便签与多格式导出 | 多文件 Markdown Vault（YAML frontmatter）+ `.ocstudio/` 元数据 |
 
 ---
 
@@ -81,6 +82,10 @@ flowchart TB
 
 | 文档 | 说明 |
 | --- | --- |
-| [AGENTS.md](AGENTS.md) | 源仓库只读保护纪律、`game-canvas` 增量同步约定、洁净室合规红线与版本规范 |
-| [docs/MERGE-MASTER-PLAN.md](docs/MERGE-MASTER-PLAN.md) | **总体合并与 Rust 重构方案**：基线盘点、双模式目录绑定、Rust Crate 划分、三大页面迁移细则、买断与后端预留、分阶段路线图（M0–M7） |
-| [docs/WORKSPACE-LAYOUT.md](docs/WORKSPACE-LAYOUT.md) | **目标仓库目录树与源文件映射表**：三个源项目每个模块迁入位置、图标资产绑定、重构替换项与废弃裁剪清单 |
+| [AGENTS.md](AGENTS.md) | 源仓库只读保护纪律、性能与 UX 优先原则、洁净室合规红线与两段版本号规范 |
+| [CHANGELOG.md](CHANGELOG.md) | `v1.0` → `v1.2` 标准两段式版本更新日志与测试打包记录 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 分阶段实施路线图与防上下文淹没手册 |
+| [docs/WORKLOG.md](docs/WORKLOG.md) | 每次阶段性实施的基线快照、实机验证记录与问题修复台账 |
+| [docs/MERGE-MASTER-PLAN.md](docs/MERGE-MASTER-PLAN.md) | **总体合并与 Rust 重构方案**：基线盘点、交互设计、Rust Crate 划分与商业买断预留 |
+| [docs/WORKSPACE-LAYOUT.md](docs/WORKSPACE-LAYOUT.md) | **目标仓库目录树与源文件映射表**：三源项目逐模块迁入位置、图标绑定与废弃裁剪清单 |
+| [LICENSE-THIRD-PARTY.md](LICENSE-THIRD-PARTY.md) | 上游 OC Studio (MIT) 与核心商业友好开源组件许可声明 |

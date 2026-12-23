@@ -1,3 +1,14 @@
+pub mod agent;
+pub mod agent_http;
+pub mod files;
+pub mod journal;
+pub mod open;
+pub mod update;
+pub mod vault;
+pub mod window_fx;
+
+pub use window_fx::*;
+
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use studio_core::fs_guard::{resolve_safe_relative, AuthorizedDirs};
@@ -6,7 +17,7 @@ use studio_protocol::WorkspaceId;
 /// 小说创作 Vault 元数据子目录约定。
 pub const NOVEL_VAULT_META_DIR: &str = ".ocstudio";
 
-/// 小说引擎运行态描述信息（供后续 `v1.2` 接入并行 Vault 扫描、全文索引与时间线连续性体检扩展）。
+/// 小说引擎运行态描述信息。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct NovelEngineDescriptor {

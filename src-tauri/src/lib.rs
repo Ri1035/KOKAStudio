@@ -850,6 +850,48 @@ pub fn run() {
         .manage(DocWatcherState::default())
         .manage(TypstCache::default())
         .setup(|app| {
+            // 开发期仅输出至 stdout，避免 Windows 未签名二进制写入 %LOCALAPPDATA% 被拦截；
+            // 发布版保持默认落盘与轮转；若沙箱或杀软拦截则静默降级不阻断启动。
+            if cfg!(debug_assertions) {
+                let _ = app.handle().plugin(
+                    tauri_plugin_log::Builder::default()
+                        .level(log::LevelFilter::Info)
+                        .clear_targets()
+                        .target(tauri_plugin_log::Target::new(
+                            tauri_plugin_log::TargetKind::Stdout,
+                        ))
+                        .build(),
+                );
+            } else {
+                let _ = app.handle().plugin(
+                    tauri_plugin_log::Builder::default()
+                        .level(log::LevelFilter::Info)
+                        .build(),
+                );
+            }
+
+            // Windows 上关闭 WebView2 浏览器冗余快捷键（F5 / Ctrl+R / Ctrl+P 等），惠及全部工作台。
+            if let Some(window) = app.get_webview_window("main") {
+                novel_engine::disable_browser_accelerator_keys(&window);
+            }
+
+            // 初始化并托管小说工作台 SQLite 助手数据库与网络客户端；异常时降级至内存库，绝不中断宿主启动。
+            match novel_engine::agent::init(app.handle()) {
+                Ok(agent_state) => {
+                    app.manage(agent_state);
+                }
+                Err(error) => {
+                    log::error!("novel agent 初始化失败，已降级至内存库模式：{error}");
+                    if let Ok(fallback_state) = novel_engine::agent::init_in_memory_fallback() {
+                        app.manage(fallback_state);
+                    }
+                }
+            }
+
+            // 本机 Agent HTTP 网关：监听 127.0.0.1 随机端口，端口绑定失败仅记录日志。
+            app.manage(novel_engine::agent_http::AgentHttpState::default());
+            novel_engine::agent_http::start(app.handle().clone());
+
             let initial_close_to_tray = if let Ok(cfg_dir) = app_config_dir_path(app.handle()) {
                 let auth_state = app.state::<AuthorizedDirs>();
                 restore_authorized_paths_from_settings(&cfg_dir, auth_state.inner());
@@ -1036,7 +1078,83 @@ pub fn run() {
             doc_git_log,
             doc_git_commit,
             doc_git_restore_file,
-            doc_typst_compile
+            doc_typst_compile,
+            // ── 小说创作工作台（WOC 引擎）────────────────────────────────
+            novel_engine::update_blur_effect,
+            novel_engine::init_blur,
+            novel_engine::blur_supported,
+            novel_engine::remember_theme,
+            novel_engine::create_demo_vault,
+            novel_engine::update::latest_release,
+            novel_engine::open::open_external,
+            novel_engine::vault::vault_probe,
+            novel_engine::vault::vault_scan,
+            novel_engine::vault::vault_write_texts,
+            novel_engine::vault::vault_write_bytes,
+            novel_engine::vault::vault_download_image,
+            novel_engine::vault::vault_import_file,
+            novel_engine::vault::vault_read_bytes,
+            novel_engine::vault::vault_move,
+            novel_engine::vault::vault_remove,
+            novel_engine::vault::vault_mkdir,
+            novel_engine::vault::vault_exists,
+            novel_engine::vault::vault_trash_batches,
+            novel_engine::vault::vault_trash_purge,
+            novel_engine::vault::vault_list_assets,
+            novel_engine::journal::journal_append,
+            novel_engine::journal::journal_tail,
+            novel_engine::files::save_text,
+            novel_engine::files::save_bytes,
+            // ── 本机 Agent HTTP 网关 ──────────────────────────────────────
+            novel_engine::agent_http::agent_http_info,
+            novel_engine::agent_http::agent_http_respond,
+            novel_engine::agent_http::agent_http_set_vault,
+            novel_engine::agent_http::agent_http_set_writes,
+            // ── 小说助手（SQLite / Keyring / SSE / 沙箱工具）──────────────
+            novel_engine::agent::commands::list_conversations,
+            novel_engine::agent::commands::find_conversation,
+            novel_engine::agent::commands::create_conversation,
+            novel_engine::agent::commands::update_conversation,
+            novel_engine::agent::commands::delete_conversation,
+            novel_engine::agent::commands::touch_conversation,
+            novel_engine::agent::commands::fork_conversation,
+            novel_engine::agent::commands::load_messages,
+            novel_engine::agent::commands::append_message,
+            novel_engine::agent::commands::update_message,
+            novel_engine::agent::commands::set_active_variant,
+            novel_engine::agent::commands::delete_subtree,
+            novel_engine::agent::commands::get_draft,
+            novel_engine::agent::commands::save_draft,
+            novel_engine::agent::commands::clear_draft_title,
+            novel_engine::agent::commands::list_drafts,
+            novel_engine::agent::commands::list_presets,
+            novel_engine::agent::commands::save_preset,
+            novel_engine::agent::commands::delete_preset,
+            novel_engine::agent::commands::get_conversation_presets,
+            novel_engine::agent::commands::set_conversation_presets,
+            novel_engine::agent::commands::get_compaction,
+            novel_engine::agent::commands::save_compaction,
+            novel_engine::agent::commands::delete_compaction,
+            novel_engine::agent::commands::get_settings,
+            novel_engine::agent::commands::save_settings,
+            novel_engine::agent::commands::search_conversations,
+            novel_engine::agent::commands::export_backup_to,
+            novel_engine::agent::commands::import_backup_from,
+            novel_engine::agent::commands::import_chatbox_from,
+            novel_engine::agent::commands::run_tool,
+            novel_engine::agent::commands::audit_tool_call,
+            novel_engine::agent::tools::workspace_info,
+            novel_engine::agent::commands::read_text_file,
+            novel_engine::agent::commands::read_image_file,
+            novel_engine::agent::commands::write_text_file,
+            novel_engine::agent::commands::app_info,
+            novel_engine::agent::net::chat_stream,
+            novel_engine::agent::net::cancel_stream,
+            novel_engine::agent::net::http_get,
+            novel_engine::agent::secrets::save_api_key,
+            novel_engine::agent::secrets::load_api_key,
+            novel_engine::agent::secrets::clear_api_key,
+            novel_engine::agent::secrets::api_key_hint
         ])
         .run(tauri::generate_context!())
         .expect("error while running KOKAStudio v1.0 application");

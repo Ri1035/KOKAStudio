@@ -2,6 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.2 (2026-12-23)
+
+### 新增
+- **完整迁入并上线第三页面「小说创作」工作台（`WOC-Studio-Ri v6.2` 完整能力）**：
+  - **`crates/novel-engine` 与 `src-tauri` 73 项小说及助手原生命令**：完整集成 Vault 磁盘扫描/原子写/乐观并发与回收站引擎、JSONL 创作时间线日志、本机 `127.0.0.1` 免令牌防跨域 Agent HTTP 网关、SQLite 对话与草稿库、系统钥匙串（`keyring`）API Key 托管、`create_demo_vault`（示例库目录 `KOKAStudio 小说示例`）及面向全应用的 Windows WebView2 浏览器加速键拦截（禁用 F5/Ctrl+R/Ctrl+P 误刷新）。全软件原生 Rust 命令总计 130 项，零命名冲突、0 GPL 依赖。
+  - **775 个前端文件完整平移 + 零依赖减配（性能与 UX 优先）**：基于 `@/*` 路径别名无缝迁入《纸上港》示例库、角色/事件/势力/世界观、7 档时间线与按日大事年表、关系图、画布索引、灵感便签、回收站与多格式导出；完整保留 `public/fonts/oc-serif.woff2` 可变衬线字体与默认占位图标资源；替换全部 2 处 `next/dynamic` 为轻量 `React.lazy` 包装并彻底清除 10 个文件中的 `@capacitor/*` 移动端残留。
+  - **CSS 严密作用域隔离与三合一外壳深度融合**：`novel-scoped.css` 通过 `@reference` 将全部 `--oc-*` 主题令牌与基础样式严格收拢至 `.ws-novel` 容器内（构建产物 unscoped 泄露命中为 0），在顶栏 `MenuBar` 与选库闸门 `VaultGate` 左上角统一嵌入 `<StudioCornerTrigger />` 与 `./icons/woc-novel.svg` 原项目图标，隐藏重复自绘窗口控制键，并为全部快捷键与右键拦截添加前台工作台门控与统一 `app-quit-requested` 落盘屏障协同。
+- **性能优先桌面端正式构建（`opt-level = 3`）**：
+  - 完成 `npm run tauri:build` 正式发行构建，产出简体中文 Windows NSIS 安装包 **`10.71 MiB`**（`11,235,473` 字节，`release/KOKAStudio_v1.2_x64-setup.exe`）与独立主程序 **`28.37 MiB`**（`29,747,712` 字节，`release/KOKAStudio_v1.2.exe`）。
+
+### 修复
+- **多工作台保活切换回「文档批注」时 SVG 连线即时重绘**：在 `DocWorkspace` 中监听 `useStudioStore.activeWorkspace`，从 `hidden` 保活态切回文档批注页时 0 延迟重新绘制原文贝塞尔连线，彻底消除隐藏期间 `ResizeObserver` 清空 SVG 后的空白延迟。
+
+### 测试与验证
+- 前端 Vitest 提升至 **129 文件 / 954 项单测 100% 通过**（外壳 4 项 + 游戏构建 55 项 + 文档批注 31 项 + 小说创作 864 项）；`tsc --noEmit` 0 错误；Vite 6 生产异步分包构建 0 错误（入口 chunk 仅 40.89 kB）。
+- Rust `cargo test --workspace` 提升至 **106 / 106 项单测 100% 通过**（`novel-engine` 62 + `game-engine` 16 + `doc-engine` 11 + `studio-core` 9 + `studio-license` 3 + `studio-protocol` 3 + `koka-studio` 2）；`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**；`cargo metadata` 审计 **0 GPL 依赖**。
+- `node scripts/verify-clean.mjs` 合规校验通过（两段式版本 `v1.2`、无 AI 水印、无明文凭证、无 GPL 代码污染）；`ego-browser` 实机核验三工作台来回保活切换、保活切回连线重绘、零样式串色、主题热替换与零运行时错误全部通过。
+
 ## v1.1 (2026-12-23)
 
 ### 新增

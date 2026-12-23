@@ -1,0 +1,1124 @@
+@reference "../../styles/main.css";
+@import "tailwindcss/utilities.css" source("./");
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* 助手插件自带样式表：作用域已收敛至 `.oc-agent-root` */
+@import "./plugins/agent/styles/agent-scoped.css";
+@import "./plugins/agent/styles/markdown-scoped.css";
+
+/* 标题衬线字体（思源宋体 / Noto Serif SC 子集，OFL），完整保留 */
+@font-face {
+  font-family: 'OC Serif';
+  src: url('/fonts/oc-serif.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+/* ── 小说工作台主题变量（仅挂载于 .ws-novel 作用域，不污染全局 :root / html / body）── */
+.ws-novel {
+  --oc-paper: #F3F6EA;
+  --oc-paper-alt: #EDF2E2;
+  --oc-paper-card: #FBFCF4;
+  --oc-line: #DEE7D2;
+  --oc-line-hover: #C9D8B9;
+  --oc-line-soft: color-mix(in oklab, var(--oc-line) 45%, transparent);
+  --oc-ink: #34402F;
+  --oc-ink-muted: #5C6A54;
+  --oc-ink-faint: #93A187;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  --oc-duration-fast: 150ms;
+  --oc-duration-base: 200ms;
+  --oc-duration-slow: 300ms;
+  --oc-ease-quiet: cubic-bezier(0.2, 0.6, 0.2, 1);
+
+  --dur-fast: var(--oc-duration-fast);
+  --dur-base: var(--oc-duration-base);
+  --ease-quiet: var(--oc-ease-quiet);
+
+  --oc-hover: rgba(52, 64, 47, 0.05);
+  --oc-selection: rgba(143, 190, 106, 0.28);
+  --oc-scrim: rgba(0, 0, 0, 0.15);
+
+  --oc-ink-fixed: #2B2B2B;
+  --oc-paper-fixed: #FEFCF8;
+
+  --oc-error-light: #FBF2EF;
+  --oc-error: #B36651;
+  --oc-warning: #C68D44;
+  --oc-success: #A5A098;
+
+  --oc-danger: #9C5F4D;
+  --oc-danger-hover: #8A5344;
+  --oc-danger-ink: #FBF7F1;
+
+  --oc-accent-1: #AC604B;
+  --oc-accent-2: #996A2F;
+  --oc-accent-3: #6A7A4C;
+  --oc-accent-4: #557D69;
+  --oc-accent-5: #557992;
+  --oc-accent-6: #7170A1;
+  --oc-accent-7: #996679;
+  --oc-accent-8: #956B53;
+  --oc-accent-9: #5F7878;
+  --oc-accent-10: #7D6C9E;
+  --oc-accent-11: #906F45;
+  --oc-accent-12: #75756D;
+
+  --oc-shadow-float: 0 1px 2px rgba(43, 43, 43, 0.05), 0 6px 16px -6px rgba(43, 43, 43, 0.12);
+  --oc-titlebar-h: 0px;
+
+  /* 语义别名（供 inline style / SVG / ReactFlow / 插件样式在 .ws-novel 作用域内直接读取，不写入全局 :root） */
+  --color-paper: var(--oc-paper);
+  --color-paper-alt: var(--oc-paper-alt);
+  --color-paper-card: var(--oc-paper-card);
+  --color-line: var(--oc-line);
+  --color-line-soft: var(--oc-line-soft);
+  --color-line-hover: var(--oc-line-hover);
+  --color-ink: var(--oc-ink);
+  --color-ink-muted: var(--oc-ink-muted);
+  --color-ink-faint: var(--oc-ink-faint);
+  --color-ink-fixed: var(--oc-ink-fixed);
+  --color-paper-fixed: var(--oc-paper-fixed);
+  --color-error: var(--oc-error);
+  --color-warning: var(--oc-warning);
+  --color-success: var(--oc-success);
+  --color-error-light: var(--oc-error-light);
+  --color-danger: var(--oc-danger);
+  --color-danger-hover: var(--oc-danger-hover);
+  --color-danger-ink: var(--oc-danger-ink);
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', Roboto, 'Helvetica Neue', Arial, 'Noto Sans SC', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
+  --font-serif: 'OC Serif', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'Times New Roman', serif;
+  --font-heading: var(--font-sans);
+  --radius-item: 4px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --text-micro: 11px;
+  --text-caption: 12px;
+  --text-ui: 13px;
+  --text-body: 14px;
+  --text-reading: 15px;
+
+  --background: #FEFCF8;
+  --foreground: #2B2B2B;
+  --card: #F3EFE9;
+  --card-foreground: #2B2B2B;
+  --popover: #FEFCF8;
+  --popover-foreground: #2B2B2B;
+  --primary: #2B2B2B;
+  --primary-foreground: #FEFCF8;
+  --secondary: #FAF7F2;
+  --secondary-foreground: #2B2B2B;
+  --muted: #F3EFE9;
+  --muted-foreground: #6E6A63;
+  --accent: #F3EFE9;
+  --accent-foreground: #2B2B2B;
+  --destructive: #B36651;
+  --destructive-foreground: #FEFCF8;
+  --border: #E7E3DC;
+  --input: #E7E3DC;
+  --ring: #D6D0C4;
+  --shadow: none;
+  --sidebar: #FAF7F2;
+  --sidebar-foreground: #2B2B2B;
+  --sidebar-primary: #2B2B2B;
+  --sidebar-primary-foreground: #FEFCF8;
+  --sidebar-accent: #FAF7F2;
+  --sidebar-accent-foreground: #2B2B2B;
+  --sidebar-border: #E7E3DC;
+  --sidebar-ring: #D6D0C4;
+  --chart-1: #E7E3DC;
+  --chart-2: #D6D0C4;
+  --chart-3: #A5A098;
+  --chart-4: #6E6A63;
+  --chart-5: #2B2B2B;
+}
+
+.dark .ws-novel:not([data-theme="light"]),
+.ws-novel.dark,
+.ws-novel[data-theme="dark"] {
+  --oc-paper: #171C15;
+  --oc-paper-alt: #1D231B;
+  --oc-paper-card: #242C20;
+  --oc-line: #303A2B;
+  --oc-line-hover: #465440;
+  --oc-line-soft: color-mix(in oklab, var(--oc-line) 55%, transparent);
+  --oc-ink: #E4EBDD;
+  --oc-ink-muted: #A8B5A0;
+  --oc-ink-faint: #74806D;
+  --oc-hover: rgba(228, 235, 221, 0.06);
+  --oc-selection: rgba(143, 190, 106, 0.25);
+  --oc-scrim: rgba(0, 0, 0, 0.40);
+  --oc-error-light: rgba(179, 102, 81, 0.18);
+  --oc-error: #B36651;
+  --oc-warning: #C68D44;
+  --oc-success: #A5A098;
+  --oc-accent-1: #B8715D;
+  --oc-accent-2: #C68D44;
+  --oc-accent-3: #8FA36B;
+  --oc-accent-4: #5F8D75;
+  --oc-accent-5: #6A8FA8;
+  --oc-accent-6: #8180AB;
+  --oc-accent-7: #A47788;
+  --oc-accent-8: #A77B62;
+  --oc-accent-9: #6E8B8B;
+  --oc-accent-10: #8B7BA8;
+  --oc-accent-11: #B08A5A;
+  --oc-accent-12: #83837B;
+  --oc-shadow-float: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 20px -8px rgba(0, 0, 0, 0.55);
+
+  --background: #1C1B1A;
+  --foreground: #E3DFD8;
+  --card: #2D2B28;
+  --card-foreground: #E3DFD8;
+  --popover: #242321;
+  --popover-foreground: #E3DFD8;
+  --primary: #E3DFD8;
+  --primary-foreground: #1C1B1A;
+  --secondary: #2D2B28;
+  --secondary-foreground: #E3DFD8;
+  --muted: #2D2B28;
+  --muted-foreground: #A5A098;
+  --accent: #2D2B28;
+  --accent-foreground: #E3DFD8;
+  --destructive: #B36651;
+  --destructive-foreground: #E3DFD8;
+  --border: #38352F;
+  --input: #38352F;
+  --ring: #38352F;
+  --shadow: none;
+  --sidebar: #242321;
+  --sidebar-foreground: #E3DFD8;
+  --sidebar-primary: #E3DFD8;
+  --sidebar-primary-foreground: #1C1B1A;
+  --sidebar-accent: #242321;
+  --sidebar-accent-foreground: #E3DFD8;
+  --sidebar-border: #38352F;
+  --sidebar-ring: #4A4642;
+  --chart-1: #2D2B28;
+  --chart-2: #4A4642;
+  --chart-3: #A5A098;
+  --chart-4: #D6D0C4;
+  --chart-5: #E3DFD8;
+}
+
+@theme inline {
+  --transition-duration-fast: var(--oc-duration-fast);
+  --transition-duration-base: var(--oc-duration-base);
+  --transition-duration-slow: var(--oc-duration-slow);
+  --ease-quiet: var(--oc-ease-quiet);
+  --color-paper: var(--oc-paper);
+  --color-paper-alt: var(--oc-paper-alt);
+  --color-paper-card: var(--oc-paper-card);
+  --color-line: var(--oc-line);
+  --color-line-soft: var(--oc-line-soft);
+  --color-line-hover: var(--oc-line-hover);
+  --color-ink: var(--oc-ink);
+  --color-ink-muted: var(--oc-ink-muted);
+  --color-ink-faint: var(--oc-ink-faint);
+  --color-ink-fixed: var(--oc-ink-fixed);
+  --color-paper-fixed: var(--oc-paper-fixed);
+  --color-error: #B36651;
+  --color-warning: #C68D44;
+  --color-success: #A5A098;
+  --color-error-light: var(--oc-error-light);
+  --color-danger: var(--oc-danger);
+  --color-danger-hover: var(--oc-danger-hover);
+  --color-danger-ink: var(--oc-danger-ink);
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', Roboto, 'Helvetica Neue', Arial, 'Noto Sans SC', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
+  --font-serif: 'OC Serif', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'Times New Roman', serif;
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-item: 4px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+}
+
+@theme inline {
+  --text-micro: 11px;
+  --text-caption: 12px;
+  --text-ui: 13px;
+  --text-body: 14px;
+  --text-reading: 15px;
+}
+
+/* ── 严格收拢到 .ws-novel 的基础排版与交互样式，零全局泄漏 ── */
+@layer base {
+  .ws-novel *,
+  .ws-novel *::before,
+  .ws-novel *::after {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
+  .ws-novel {
+    background: var(--oc-paper);
+    color: var(--oc-ink);
+    font-family: var(--font-sans);
+    touch-action: pan-x pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    overscroll-behavior: none;
+  }
+
+  .ws-novel button:not([data-testid="studio-corner-trigger"]) {
+    border-radius: var(--radius-control);
+    transition: background-color var(--oc-duration-fast) var(--oc-ease-quiet),
+      color var(--oc-duration-fast) var(--oc-ease-quiet),
+      border-color var(--oc-duration-fast) var(--oc-ease-quiet);
+  }
+
+  .ws-novel button:not([data-testid="studio-corner-trigger"]):hover {
+    background-color: var(--oc-hover);
+  }
+
+  .ws-novel button:not([data-testid="studio-corner-trigger"]),
+  .ws-novel [role='button'],
+  .ws-novel [role='menuitem'],
+  .ws-novel [role='tab'],
+  .ws-novel [role='option'],
+  .ws-novel summary,
+  .ws-novel label {
+    cursor: default;
+  }
+
+  .ws-novel :focus-visible {
+    outline: 1.5px solid var(--oc-ink-muted);
+    outline-offset: 1px;
+  }
+
+  .ws-novel input:focus-visible,
+  .ws-novel textarea:focus-visible,
+  .ws-novel [contenteditable]:focus-visible,
+  .ws-novel .ProseMirror:focus-visible {
+    outline: none;
+  }
+
+  .ws-novel img {
+    -webkit-user-drag: none;
+    user-drag: none;
+  }
+}
+
+.ws-novel .ProseMirror,
+.ws-novel input,
+.ws-novel textarea,
+.ws-novel [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.ws-novel .transparent-text {
+  text-shadow: none;
+}
+
+.ws-novel.tauri-mica .transparent-text {
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+
+.dark .ws-novel.tauri-mica .transparent-text,
+.ws-novel.tauri-mica.dark .transparent-text,
+.ws-novel.tauri-mica[data-theme="dark"] .transparent-text {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.ws-novel:not(.tauri-mica) [data-app-shell],
+.ws-novel:not(.tauri-mica) [data-sidebar],
+.ws-novel:not(.tauri-mica) [data-menubar],
+.ws-novel:not(.tauri-mica) [data-statusbar] {
+  background: var(--oc-paper-alt);
+}
+
+.ws-novel.tauri-mica [data-app-shell],
+.ws-novel.tauri-mica [data-sidebar],
+.ws-novel.tauri-mica [data-menubar],
+.ws-novel.tauri-mica [data-statusbar] {
+  background: transparent;
+}
+
+/* 应用级背景图：仅铺在 .ws-novel 容器上，绝不外泄 */
+.ws-novel.oc-background {
+  background-color: var(--oc-paper);
+  background-image: linear-gradient(var(--oc-bg-wash), var(--oc-bg-wash)), var(--oc-bg-image);
+  background-size: var(--oc-bg-size);
+  background-position: center;
+  background-repeat: var(--oc-bg-repeat);
+  background-attachment: var(--oc-bg-attachment);
+}
+
+.ws-novel.oc-background [data-app-shell],
+.ws-novel.oc-background [data-sidebar],
+.ws-novel.oc-background [data-menubar],
+.ws-novel.oc-background [data-statusbar] {
+  background: var(--oc-bg-shell);
+}
+
+/* 地图整屏时隐藏状态栏与开发标记 */
+.ws-novel[data-map-immersive='true'] [data-statusbar],
+.ws-novel[data-map-immersive='true'] [data-dev-mock] {
+  display: none;
+}
+
+.ws-novel [data-window-controls] {
+  display: none;
+}
+
+.ws-novel .main-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ws-novel .coverflow-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ws-novel .coverflow-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.ws-novel .main-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ws-novel .main-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 3px;
+}
+
+.ws-novel .main-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--oc-ink-faint);
+}
+
+.ws-novel .aside-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.ws-novel .aside-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ws-novel .aside-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 2px;
+}
+
+/* ProseMirror / TipTap 编辑器样式（严格限定于 .ws-novel，不干扰游戏构建与文档批注的编辑器） */
+.ws-novel .ProseMirror p.is-editor-empty:first-child::before {
+  color: var(--oc-ink-faint);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.ws-novel .tiptap {
+  outline: none;
+}
+
+.ws-novel .tiptap > :first-child {
+  margin-top: 0;
+}
+
+.ws-novel .tiptap a {
+  color: var(--oc-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--oc-line-hover);
+  text-underline-offset: 2px;
+}
+
+.ws-novel .tiptap a:hover {
+  text-decoration-color: var(--oc-ink-muted);
+}
+
+.ws-novel .tiptap [data-type="taskList"] {
+  list-style: none !important;
+  padding-left: 0 !important;
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li,
+.ws-novel .tiptap [data-type="taskItem"] {
+  list-style: none !important;
+  display: flex !important;
+  align-items: flex-start !important;
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li > label,
+.ws-novel .tiptap [data-type="taskItem"] > label {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 16px !important;
+  height: 16px !important;
+  flex: 0 0 16px !important;
+  margin-right: 0.5rem !important;
+  margin-top: 4px;
+  margin-top: calc((1lh - 16px) / 2);
+  border: 1px solid var(--oc-line) !important;
+  border-radius: var(--radius-item) !important;
+  background-color: var(--oc-paper-card) !important;
+  cursor: default !important;
+  transition: background-color var(--oc-duration-fast) var(--oc-ease-quiet),
+    border-color var(--oc-duration-fast) var(--oc-ease-quiet);
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li > label:hover,
+.ws-novel .tiptap [data-type="taskItem"] > label:hover {
+  border-color: var(--oc-line-hover) !important;
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li[data-checked="true"] > label,
+.ws-novel .tiptap [data-type="taskItem"][data-checked="true"] > label {
+  border-color: var(--oc-ink-muted) !important;
+  background-color: var(--oc-ink-muted) !important;
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li[data-checked="true"] > label::after,
+.ws-novel .tiptap [data-type="taskItem"][data-checked="true"] > label::after {
+  content: '';
+  display: block;
+  width: 5px;
+  height: 9px;
+  border-right: 2px solid var(--oc-paper);
+  border-bottom: 2px solid var(--oc-paper);
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li > label input[type="checkbox"],
+.ws-novel .tiptap [data-type="taskItem"] > label input[type="checkbox"] {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  opacity: 0 !important;
+  cursor: default !important;
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li > label:has(input:focus-visible),
+.ws-novel .tiptap [data-type="taskItem"] > label:has(input:focus-visible) {
+  border-color: var(--oc-ink-muted) !important;
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li > div,
+.ws-novel .tiptap [data-type="taskItem"] > div {
+  display: block !important;
+  flex: 1 1 auto !important;
+  min-width: 0;
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li > div > p:first-child,
+.ws-novel .tiptap [data-type="taskItem"] > div > p:first-child {
+  margin-top: 0 !important;
+}
+
+.ws-novel .tiptap [data-type="taskList"] > li > div > p:last-child,
+.ws-novel .tiptap [data-type="taskItem"] > div > p:last-child {
+  margin-bottom: 0 !important;
+}
+
+.ws-novel .tiptap h1 {
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1.4;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+}
+
+.ws-novel .tiptap h2 {
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 400;
+  line-height: 1.4;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+}
+
+.ws-novel .tiptap h3 {
+  font-family: var(--font-serif);
+  font-size: 1.1rem;
+  font-weight: 500;
+  line-height: 1.4;
+  margin-top: 1em;
+  margin-bottom: 0.5em;
+}
+
+.ws-novel .tiptap p {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}
+
+.ws-novel .tiptap ul,
+.ws-novel .tiptap ol {
+  padding-left: 1.5em;
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}
+
+.ws-novel .tiptap li {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.ws-novel .tiptap ul > li {
+  list-style-type: disc;
+}
+
+.ws-novel .tiptap ol > li {
+  list-style-type: decimal;
+}
+
+.ws-novel .tiptap blockquote {
+  border-left: 2px solid var(--oc-line-hover);
+  padding-left: 1em;
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+  color: var(--oc-ink-muted);
+}
+
+.ws-novel .tiptap hr {
+  border: none;
+  border-top: 1px solid var(--oc-line);
+  margin: 1.5em 0;
+}
+
+.ws-novel .tiptap code {
+  background: var(--oc-paper-card);
+  border-radius: var(--radius-item);
+  padding: 0.15em 0.4em;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.ws-novel .tiptap pre {
+  background: var(--oc-paper-card);
+  border: 1px solid var(--oc-line);
+  border-radius: var(--radius-item);
+  padding: 0.75em 1em;
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+  overflow-x: auto;
+}
+
+.ws-novel .tiptap pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.85em;
+}
+
+.ws-novel .ProseMirror table .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background-color: var(--oc-line-hover);
+  cursor: col-resize;
+  opacity: 0;
+  transition: opacity var(--oc-duration-fast);
+}
+
+.ws-novel .ProseMirror table .column-resize-handle:hover,
+.ws-novel .ProseMirror table .column-resize-handle.is-dragging {
+  opacity: 1;
+}
+
+.ws-novel .ProseMirror table td,
+.ws-novel .ProseMirror table th {
+  position: relative;
+}
+
+/* 选区样式：严格限定在 .ws-novel 内 */
+.ws-novel ::selection {
+  background: var(--oc-selection);
+  color: inherit;
+}
+
+.ws-novel .ProseMirror *::selection {
+  background: var(--oc-selection) !important;
+  color: inherit !important;
+}
+
+.ws-novel [data-slot="alert-dialog-content"] {
+  transform-origin: center !important;
+}
+
+/* 自定义滚动条：严格限定在 .ws-novel 内，不影响游戏构建与文档批注 */
+.ws-novel ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ws-novel ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ws-novel ::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 3px;
+}
+
+.ws-novel *:hover::-webkit-scrollbar-thumb {
+  background: var(--oc-line-hover);
+}
+
+.ws-novel ::-webkit-scrollbar-thumb:hover,
+.ws-novel ::-webkit-scrollbar-thumb:active {
+  background: var(--oc-ink-faint);
+}
+
+.ws-novel .main-scroll:hover::-webkit-scrollbar-thumb,
+.ws-novel .aside-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--oc-line-hover);
+}
+
+.ws-novel .main-scroll::-webkit-scrollbar-thumb:hover,
+.ws-novel .aside-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--oc-ink-faint);
+}
+
+.ws-novel * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--oc-line-hover) transparent;
+}
+
+.ws-novel .touch-feedback {
+  transition: transform 120ms var(--oc-ease-quiet);
+}
+.ws-novel .touch-feedback:active {
+  transform: scale(0.96);
+}
+
+@utility float-shadow {
+  box-shadow: var(--oc-shadow-float);
+}
+
+.ws-novel .row-rule {
+  position: relative;
+}
+.ws-novel .row-rule::after {
+  content: '';
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0;
+  height: 1px;
+  background: var(--oc-line);
+  pointer-events: none;
+}
+.ws-novel .rules-end > *:last-child::after {
+  content: none;
+}
+
+.ws-novel .section-stack {
+  display: grid;
+  grid-template: 1fr / 1fr;
+  height: 100%;
+}
+.ws-novel .section-stack > * {
+  grid-area: 1 / 1;
+  min-height: 0;
+}
+
+.ws-novel .section-fade {
+  transition: opacity var(--oc-duration-fast) var(--oc-ease-quiet), display var(--oc-duration-fast) var(--oc-ease-quiet);
+  transition-behavior: allow-discrete;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+.ws-novel .section-fade-no-gutter {
+  scrollbar-gutter: auto;
+}
+.ws-novel .section-fade[data-visible="false"] {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@starting-style {
+  .ws-novel .section-fade:not([data-visible="false"]) {
+    opacity: 0;
+  }
+}
+
+@supports not (transition-behavior: allow-discrete) {
+  .ws-novel .section-fade {
+    transition: opacity var(--oc-duration-fast) var(--oc-ease-quiet);
+  }
+  .ws-novel .section-fade[data-visible="false"] {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    display: block;
+  }
+  .ws-novel .section-fade[data-visible="true"] {
+    visibility: visible;
+    opacity: 1;
+  }
+}
+
+@supports not (at-rule: starting-style) {
+  .ws-novel .section-fade:not([data-visible]) {
+    opacity: 0;
+  }
+}
+
+.ws-novel[data-below-target-version] .backdrop-blur-lg {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: var(--oc-paper);
+}
+
+.ws-novel[data-safe-area-fallback="true"] {
+  --safe-top: var(--safe-top-estimated, 24px);
+  --safe-bottom: var(--safe-bottom-estimated, 16px);
+}
+
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes slide-out-right {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(16px); }
+}
+@keyframes slide-in-left {
+  from { opacity: 0; transform: translateX(-16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes slide-out-left {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(-16px); }
+}
+
+.ws-novel .section-fade[data-animate="slide-in-right"] {
+  animation: slide-in-right var(--oc-duration-fast) var(--oc-ease-quiet);
+}
+.ws-novel .section-fade[data-animate="slide-out-right"] {
+  animation: slide-out-right var(--oc-duration-fast) var(--oc-ease-quiet) forwards;
+}
+.ws-novel .section-fade[data-animate="slide-in-left"] {
+  animation: slide-in-left var(--oc-duration-fast) var(--oc-ease-quiet);
+}
+.ws-novel .section-fade[data-animate="slide-out-left"] {
+  animation: slide-out-left var(--oc-duration-fast) var(--oc-ease-quiet) forwards;
+}
+
+.ws-novel .context-menu-fade {
+  opacity: 0;
+  transition: opacity var(--oc-duration-fast) var(--oc-ease-quiet);
+}
+.ws-novel .context-menu-fade.context-menu-visible {
+  opacity: 1;
+}
+
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes overlay-panel-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.ws-novel .overlay-backdrop {
+  animation: overlay-in var(--oc-duration-fast) var(--oc-ease-quiet);
+}
+.ws-novel .overlay-panel {
+  animation: overlay-panel-in var(--oc-duration-fast) var(--oc-ease-quiet);
+}
+
+@media (max-width: 767px) {
+  .ws-novel .export-panel { flex-direction: column; }
+  .ws-novel .export-preview { flex: none; height: 46vh; }
+  .ws-novel .export-config {
+    width: 100%;
+    min-height: 0;
+    flex: 1 1 0%;
+    overflow: hidden;
+    border-left: 0;
+    border-top: 1px solid var(--oc-line);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-novel .section-fade,
+  .ws-novel .section-fade[data-visible="false"] {
+    transition: none;
+  }
+  .ws-novel .section-fade[data-animate] {
+    animation: none;
+  }
+  .ws-novel *,
+  .ws-novel *::before,
+  .ws-novel *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ── 文档预览正文 ── */
+.ws-novel .oc-doc-prose {
+  font-size: 12.5px;
+  line-height: 1.85;
+  color: var(--oc-ink);
+}
+.ws-novel .oc-doc-prose > * + * {
+  margin-top: 0.85em;
+}
+.ws-novel .oc-doc-prose p:empty {
+  display: none;
+}
+.ws-novel .oc-doc-prose h1,
+.ws-novel .oc-doc-prose h2,
+.ws-novel .oc-doc-prose h3,
+.ws-novel .oc-doc-prose h4 {
+  margin-top: 1.1em;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.ws-novel .oc-doc-prose strong {
+  font-weight: 600;
+}
+.ws-novel .oc-doc-prose em {
+  font-style: italic;
+}
+.ws-novel .oc-doc-prose ul,
+.ws-novel .oc-doc-prose ol {
+  padding-left: 1.4em;
+}
+.ws-novel .oc-doc-prose ul {
+  list-style: disc;
+}
+.ws-novel .oc-doc-prose ol {
+  list-style: decimal;
+}
+.ws-novel .oc-doc-prose li + li {
+  margin-top: 0.25em;
+}
+.ws-novel .oc-doc-prose blockquote {
+  padding-left: 0.85em;
+  border-left: 2px solid var(--oc-line);
+  color: var(--oc-ink-muted);
+}
+.ws-novel .oc-doc-prose hr {
+  border: 0;
+  border-top: 1px solid var(--oc-line);
+}
+.ws-novel .oc-doc-prose a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ws-novel .oc-doc-prose code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.95em;
+}
+.ws-novel .oc-doc-prose pre {
+  overflow-x: auto;
+  padding: 0.7em 0.85em;
+  border: 1px solid var(--oc-line);
+  border-radius: var(--radius-item);
+  background: var(--oc-paper-alt);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.ws-novel .oc-doc-prose pre code {
+  font-size: inherit;
+}
+.ws-novel .oc-doc-prose img {
+  max-width: 100%;
+  border-radius: var(--radius-item);
+}
+.ws-novel .oc-doc-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.ws-novel .oc-doc-prose th,
+.ws-novel .oc-doc-prose td {
+  padding: 0.35em 0.5em;
+  border: 1px solid var(--oc-line);
+  text-align: left;
+  vertical-align: top;
+}
+.ws-novel .oc-doc-prose th {
+  font-weight: 600;
+}
+
+.ws-novel .cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 200px 240px;
+}
+
+.ws-novel .graph-node-label {
+  text-shadow:
+    0 0 2px var(--oc-paper),
+    0 0 6px var(--oc-paper);
+  transition: opacity 120ms var(--oc-ease-quiet);
+}
+.ws-novel [data-graph-labels='off'] .graph-node-label {
+  opacity: 0;
+}
+
+.ws-novel .graph-drag-ghost {
+  animation: overlay-in var(--oc-duration-fast) var(--oc-ease-quiet);
+}
+
+/* ── 窗口失焦（限定在 .ws-novel 容器上）── */
+.ws-novel[data-window-inactive='true'] [data-menubar],
+.ws-novel[data-window-inactive='true'] [data-sidebar],
+.ws-novel[data-window-inactive='true'] [data-statusbar] {
+  color: var(--oc-ink-faint);
+}
+
+.ws-novel[data-window-inactive='true'] [data-sidebar] .text-ink {
+  color: var(--oc-ink-muted);
+}
+
+.ws-novel[data-window-inactive='true'] [data-sidebar] [class*='before:bg-ink']::before {
+  background: var(--oc-ink-faint);
+}
+
+.ws-novel.tauri-mica [data-sidebar],
+.ws-novel.tauri-mica [data-menubar] {
+  --oc-hover: rgba(43, 43, 43, 0.08);
+}
+
+.dark .ws-novel.tauri-mica [data-sidebar],
+.dark .ws-novel.tauri-mica [data-menubar],
+.ws-novel.tauri-mica.dark [data-sidebar],
+.ws-novel.tauri-mica.dark [data-menubar],
+.ws-novel.tauri-mica[data-theme="dark"] [data-sidebar],
+.ws-novel.tauri-mica[data-theme="dark"] [data-menubar] {
+  --oc-hover: rgba(227, 223, 216, 0.1);
+}
+
+/* ── 画布时间线精调（vis-timeline）── */
+.ws-novel .woc-timeline-editor .vis-timeline {
+  border: 0;
+  font-family: inherit;
+  background: var(--oc-paper);
+}
+.ws-novel .woc-timeline-editor .vis-panel.vis-center,
+.ws-novel .woc-timeline-editor .vis-panel.vis-left,
+.ws-novel .woc-timeline-editor .vis-panel.vis-top,
+.ws-novel .woc-timeline-editor .vis-panel.vis-background {
+  border-color: var(--oc-line);
+}
+.ws-novel .woc-timeline-editor .vis-time-axis .vis-text {
+  color: var(--oc-ink-faint);
+  font-size: 11px;
+  background: var(--oc-paper);
+  padding: 0 2px;
+}
+.ws-novel .woc-timeline-editor .vis-time-axis .vis-grid.vis-minor {
+  border-color: var(--oc-line-soft);
+}
+.ws-novel .woc-timeline-editor .vis-time-axis .vis-grid.vis-major {
+  border-color: var(--oc-line);
+}
+.ws-novel .woc-timeline-editor .vis-labelset .vis-label {
+  border-bottom: 1px solid var(--oc-line-soft);
+  color: var(--oc-ink-muted);
+  font-size: 11px;
+  padding-left: 8px;
+}
+.ws-novel .woc-timeline-editor .vis-item {
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+}
+.ws-novel .woc-timeline-editor .vis-item .vis-item-content {
+  padding: 2px 4px;
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-event {
+  background: var(--oc-paper-card);
+  border: 1px solid var(--oc-line);
+  color: var(--oc-ink);
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-event.is-major {
+  border-color: var(--oc-ink);
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-event.vis-selected {
+  border-color: var(--oc-ink);
+  background: var(--oc-paper-alt);
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-pseudo {
+  border-style: dashed;
+  background: var(--oc-paper-alt);
+  color: var(--oc-ink-muted);
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-participant {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--oc-accent-4) 55%, transparent);
+  color: var(--oc-ink-muted);
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-participant.vis-selected {
+  border-color: var(--oc-ink);
+  color: var(--oc-ink);
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-participant .vis-item-content {
+  opacity: 0.8;
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-binding {
+  background: var(--woc-tl-color, var(--oc-accent-4));
+  border: 1px solid var(--woc-tl-color, var(--oc-accent-4));
+  color: var(--oc-paper-fixed);
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-binding.vis-selected {
+  border-color: var(--oc-ink);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--oc-ink) 18%, transparent);
+}
+.ws-novel .woc-timeline-editor .vis-item.woc-tl-period {
+  background: color-mix(in srgb, var(--woc-tl-period, var(--oc-accent-9)) 14%, transparent);
+  border-color: color-mix(in srgb, var(--woc-tl-period, var(--oc-accent-9)) 45%, transparent);
+  color: var(--oc-ink-faint);
+}
+.ws-novel .woc-timeline-editor .vis-item.vis-point .vis-dot {
+  border-color: var(--woc-tl-color, var(--oc-accent-4));
+}

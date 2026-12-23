@@ -4,6 +4,25 @@
 
 ---
 
+## 2026-12-23 — `v1.2` 小说创作全量迁入、三合一联调与性能优先正式打包验收
+
+- **源项目同步快照（严格只读，验证三源仓 0 改动）**：
+  - `WOC-Studio-Ri`：同步自本地 `v6.2` 基线（775 个前端文件迁入 `src/workspaces/novel/`、16 个 Rust 模块迁入 `crates/novel-engine/`、113 个原单测 + 1 个集成单测迁入 `tests/novel/`、完整保留 `public/fonts/oc-serif.woff2` 与 `public/images/defaults/`）。
+- **核心架构落地与问题修复**：
+  - 全量移除 2 处 `next/dynamic` 与 10 个文件的 `@capacitor/*` 依赖；通过 `novel-scoped.css` 将所有 WOC 令牌与样式收拢在 `.ws-novel` 内，经构建产物扫描确认 0 处 unscoped CSS 泄露。
+  - 修复保活隐藏状态下切回「文档批注」页时 SVG 连线不自动重绘的交互细节（监听 `activeWorkspace === 'doc'` 立即重绘）。
+  - 全应用共享 Windows WebView2 禁用冗余浏览器快捷键（F5/Ctrl+R/Ctrl+P）与 `opt-level = 3` 性能优先编译。
+- **全链路自验证记录**：
+  - `npm test`：**129 files / 954 tests passed**（0 failed）。
+  - `cargo test --workspace`：**106 tests passed**（0 failed）；`cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**；`cargo metadata` GPL 依赖计数：**0**。
+  - `ego-browser` 实机全链路验收：默认进入「游戏构建」→「小说创作」→「文档批注」→「游戏构建」→ 二次重访「文档批注」（SVG 连线 2/2 即时重绘）→ 切换 `gamec-warm` / `gamec-dark` UI 主题，确认三页全保活、0 样式串色、`runtimeErrors: []`。
+  - `npm run tauri:build`（`opt-level = 3` 性能优先正式构建）：
+    - NSIS 简体中文安装包：`11,235,473` 字节（**`10.71 MiB`**，`release/KOKAStudio_v1.2_x64-setup.exe`）
+    - 独立主程序：`29,747,712` 字节（**`28.37 MiB`**，`release/KOKAStudio_v1.2.exe`）
+  - `npm run verify:clean`：`v1.2` 两段版本号、无 AI 水印、无明文凭证、无 GPL 污染全部通过。
+
+---
+
 ## 2026-12-23 — `v1.1` 文档批注工作台洁净室重构与性能优先升级
 
 - **原则更新**：按用户要求确立「性能与 UX 优先（不为了缩体积而缩体积）」，调整根 `Cargo.toml` 发布配置为 `opt-level = 3`，同步更新 `AGENTS.md` 与 `docs/ROADMAP.md`。

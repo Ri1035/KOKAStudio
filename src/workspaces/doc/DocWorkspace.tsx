@@ -514,10 +514,13 @@ export const DocWorkspace: React.FC = () => {
     });
   }, []);
 
+  const activeStudioWorkspace = useStudioStore((s) => s.activeWorkspace);
+
   useEffect(() => {
+    if (activeStudioWorkspace !== 'doc') return;
     redrawLinesNow();
     scheduleRedrawLines();
-  }, [redrawLinesNow, scheduleRedrawLines, sidebarOpen, outlineOpen, notesPanelOpen, viewMode, notes, activeNoteId, hoveredNoteId, showAllLines]);
+  }, [activeStudioWorkspace, redrawLinesNow, scheduleRedrawLines, sidebarOpen, outlineOpen, notesPanelOpen, viewMode, notes, activeNoteId, hoveredNoteId, showAllLines]);
 
   useEffect(() => {
     const stage = stageRef.current;
