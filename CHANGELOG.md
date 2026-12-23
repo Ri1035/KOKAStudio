@@ -2,6 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.3 (2026-12-23)
+
+### 新增
+- **三工作台统一 AI 配置中心与钥匙串同步**：
+  - 新增 [src/shared/ai/studioAiStore.ts](src/shared/ai/studioAiStore.ts) 与 [src/shared/ai/studioAiClient.ts](src/shared/ai/studioAiClient.ts)，在 [StudioSettingsModal.tsx](src/shared/shell/StudioSettingsModal.tsx) 中新增「AI 与外部 Agent」全局设置页签（支持 Ollama / LM Studio / DeepSeek / OpenAI 兼容一键预设、Base URL、带显隐保护的 API Key、模型拉取列表与 Temperature 滑块）。
+  - 后端新增 `core_sync_ai_settings_to_all` 命令，原子持久化配置并同步写入系统钥匙串供小说助手复用；前端双向打通「游戏构建」AI 配置，做到「一次配置、三页共享」。
+- **「文档批注」内置流式 AI 审稿助手**：
+  - 新增 [src/shared/ai/docAiReview.ts](src/shared/ai/docAiReview.ts) 与 [DocAiReviewDrawer.tsx](src/workspaces/doc/components/DocAiReviewDrawer.tsx)，集成至文档批注右侧栏（与「批注列表」无遮挡切换，零挤压正文区）。
+  - 支持 4 档审稿焦点预设与自定义提问、毫秒级「停止生成」中止、高容错结构化建议解析（JSON 围栏 / 裸 JSON / Markdown 批注块回退）及一键单条/全部写入标准 `> ❓ / ⁉️ / ✦ Agent:` 批注块（自动建立原文高亮与 SVG 贝塞尔连线）。
+- **统一本机外部 Agent HTTP 网关（`127.0.0.1` 防跨域 & 防 DNS 重绑定）**：
+  - 新增 [crates/studio-core/src/agent_gateway.rs](crates/studio-core/src/agent_gateway.rs)，随机空闲端口绑定本地回环，写入统一发现文件 `<config_dir>/studio-agent.json`，强制校验拒绝任意 `Origin` / 外部 `Sec-Fetch-Site` 与非法 `Host` 头，2 MiB 请求体上限，并提供可实时切换的 `writesEnabled` 读写开关。
+  - 统一暴露 8 个端点：`GET /api/v1/status`、`GET /api/v1/doc/{tree,file}`、`POST /api/v1/doc/{annotate,append-note}`（含 `409 Conflict` 毫秒级乐观并发冲突保护）、`GET /api/v1/game/state`、`POST /api/v1/game/patch`（投递 `.agent_bridge/inbox`）与 `GET /api/v1/novel/status`；设置页提供一键复制三合一接入提示词。
+
+### 测试与验证
+- 前端 Vitest 提升至 **130 文件 / 969 项单测全绿**（新增 `tests/ai/studioAiAndReview.test.ts` 15 项）；`tsc --noEmit` 0 错误；Vite 6 生产构建 0 错误。
+- Rust `cargo test --workspace` 提升至 **116 / 116 项单测全绿**（含 8 项真实本地 TCP 网关防跨域/防重绑定/冲突检测/投递补丁集成测试）；`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `node scripts/verify-clean.mjs` 合规通过（两段式版本 `v1.3`、无水印、无明文凭证、无 GPL 污染）；`ego-browser` 实机验收全局 AI 设置与文档 AI 审稿面板零报错通过。
+
 ## v1.2 (2026-12-23)
 
 ### 新增

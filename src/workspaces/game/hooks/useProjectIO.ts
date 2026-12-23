@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useStudioAiStore } from '@studio/shared/ai/studioAiStore';
 import { fsAdapter, isUsableProject } from '../adapters/fsAdapter';
 import { AGENT_BRIDGE_PROTOCOL_MD } from '../services/agentBridge';
 import {
-  DEFAULT_AI_SETTINGS,
   loadAiSettings,
   saveAiSettings,
   type AiSettings
@@ -60,7 +60,7 @@ export function useProjectIO({
     pushHistory
   } = useProjectStore();
 
-  const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
+  const aiSettings = useStudioAiStore(s => s.settings);
   const [recentProjects, setRecentProjects] = useState<RecentProjectItem[]>([]);
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [snapshotLabel, setSnapshotLabel] = useState('');
@@ -79,9 +79,7 @@ export function useProjectIO({
   // Initial load & hydration
   useEffect(() => {
     let cancelled = false;
-    loadAiSettings().then(s => {
-      if (!cancelled) setAiSettings(s);
-    });
+    void loadAiSettings();
     fsAdapter.loadCustomTemplates().then(list => {
       if (!cancelled) setCustomTemplates(list);
     });
@@ -423,11 +421,17 @@ export function useProjectIO({
     }
   }, [projectDir, showToast]);
 
+  // 项目目录绑定变化时同步至统一外部 Agent 网关
+  useEffect(() => {
+    if (projectDir) {
+      void useStudioAiStore.getState().syncGatewayPatch({ gameDir: projectDir });
+    }
+  }, [projectDir]);
+
   const handleSaveAiSettings = useCallback(
     async (next: AiSettings) => {
       await saveAiSettings(next);
-      setAiSettings(next);
-      showToast(`已保存模型配置：${next.model || next.baseUrl}`);
+      showToast(`已保存并同步模型配置：${next.model || next.baseUrl}`);
     },
     [showToast]
   );

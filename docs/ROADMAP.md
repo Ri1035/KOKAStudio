@@ -60,3 +60,42 @@
   - `npm run tauri:build` 正式打包成功，记录安装包与主程序精确字节体积；
   - `ego-browser` 实机核验三个页面来回保活切换、设置修改默认启动页、UI 主题切换无串色；
   - `node scripts/verify-clean.mjs` 通过，全部版本与日志写入并推送至 GitHub `Ri1035/KOKAStudio`。
+
+---
+
+## 3. 深度融合与商业化就绪阶段（`v1.3` → `v1.5`）
+
+### `v1.3` — 统一 AI 配置中心（三页共用）+ 文档 AI 审稿助手 + 统一本机外部 Agent HTTP 网关
+
+- **交付目标**：
+  1. **三合一全局 AI 配置中心**：在 `StudioSettingsModal` 新增「AI 模型与外部 Agent」页签，统一管理 Base URL、API Key、模型选择、预设服务商快填（DeepSeek / OpenAI / Ollama / LM Studio）与一键拉取模型测试；修改一次实时同步至「游戏构建」「文档批注」「小说创作」三个工作台。
+  2. **文档批注内置流式 AI 审稿助手**：在「文档批注」右侧协作栏接入统一 `core_ai_chat_stream` / `core_ai_cancel_stream` 流式通道，支持针对当前文档一键发起流式审稿并单点将审稿建议写入标准 `> ❓ / ⁉️ / 💬 Agent:` 批注块，支持毫秒级中止与单步撤销。
+  3. **统一本机外部 Agent HTTP 网关（`crates/studio-core/src/agent_gateway.rs`）**：仅绑定 `127.0.0.1` 随机端口，写发现文件 `%APPDATA%\com.koka.studio\studio-agent.json`，严格防跨域（拒绝外部 `Origin` / `Sec-Fetch-Site`）与防 DNS 重绑定（严格 `Host` 校验），统一暴露 `/api/v1/status`、`/api/v1/doc/{tree,file,annotate}`、`/api/v1/game/{state,patch}` 与 `/api/v1/novel/status`，前端提供一键复制接入提示词。
+- **验收门禁**：
+  - Rust 网关集成测试（本地真实 TCP 请求验证防跨域拒绝、`/api/v1/status`、`/api/v1/doc/annotate` 含 `expectedMtimeMs` 校验、`/api/v1/game/patch` 投递信箱）+ 前端 AI 同步与审稿解析单测全绿；
+  - `ego-browser` 实机核验全局设置 AI 配置页、外部 Agent 状态展示与文档批注 AI 审稿面板；
+  - `npm run verify:clean` 通过并推送 `v1.3` 标签。
+
+### `v1.4` — Rust 高性能 FTS5 索引 + 同 IP 项目包（`koka-workspace.json`）跨工作台联动
+
+- **交付目标**：
+  1. **Rust 高性能 Vault 摘要扫描与 SQLite FTS5 全文倒排索引（`crates/novel-engine/src/fast_index.rs`）**：多线程/零冗余扫描小说 Markdown Frontmatter 实体摘要（角色/事件/势力/世界观/章节）并构建 FTS5 倒排索引，为大库提供毫秒级全文检索与跨页只读查询能力。
+  2. **同 IP 项目包（`koka-workspace.json`）管理**：在全局设置与顶层切换页提供「同 IP 联动项目包」绑定/新建能力，统一管理 `novelDir` / `gameDir` / `docDir` 映射，同时 100% 兼容各工作台独立目录模式。
+  3. **跨工作台只读联动**：
+     - 「游戏构建」的 `@引用` 选择器与正文胶囊支持 `@novel:角色名` / `@novel:事件名` 只读引用与悬停摘要卡片，点击一键跳转至「小说创作」工作台；
+     - 「文档批注」目录胶囊支持一键挂载当前绑定小说库章节或游戏构建 `exports/` 目录进行四栏批注审稿，绝不污染源目录元数据。
+- **验收门禁**：
+  - `novel-engine` FTS5 检索与实体摘要、同 IP 项目包读写、`@novel:*` 解析单测全绿；
+  - `ego-browser` 实机核验同 IP 项目包绑定、游戏画布 `@novel:*` 引用卡片与一键跨页跳转；
+  - `npm run verify:clean` 通过并推送 `v1.4` 标签。
+
+### `v1.5` — Ed25519 离线买断授权完整闭环 + 轻量 Rust Axum 激活后端 + 正式桌面安装包交付
+
+- **交付目标**：
+  1. **桌面端离线买断授权完整闭环（`crates/studio-license` + `StudioSettingsModal`）**：完善设备指纹摘要、Ed25519 离线验签状态机（`DevUnlocked` / `Trial` / `BuyoutActivated` / `ExpiredReadOnly`）、许可证激活/导出/解绑及只读降级不锁文件保护。
+  2. **独立轻量 Rust 授权激活后端（`server/license-server/`）**：基于 Rust + Axum + SQLite 实现发卡订单 Webhook 发码、设备数上限校验、Ed25519 离线证书签发与自助换机解绑，复用 `crates/studio-protocol` 共享数据结构并附带集成测试与部署文档。
+  3. **性能优先（`opt-level = 3`）正式桌面打包与全链路最终回归验收**。
+- **验收门禁**：
+  - 桌面端 Workspace + `server/license-server` 全套 Rust 测试 + 前端全套单测 100% 通过，0 Clippy 警告，0 GPL 依赖；
+  - `npm run tauri:build` 正式打包成功并归档两段式命名安装包至 `release/`；
+  - `ego-browser` 全链路终检与 `npm run verify:clean` 通过，推送 `v1.5` 标签至 GitHub。

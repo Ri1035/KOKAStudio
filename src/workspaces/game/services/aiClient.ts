@@ -1,101 +1,46 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import {
+  DEFAULT_STUDIO_AI_SETTINGS,
+  STUDIO_AI_PRESETS,
+  loadLocalStudioAiSettings,
+  normalizeStudioAiSettings,
+  useStudioAiStore,
+  type StudioAiPreset,
+  type StudioAiSettings
+} from '@studio/shared/ai/studioAiStore';
 
-export interface AiSettings {
-  presetId: string;
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  temperature: number;
-}
+export type AiSettings = StudioAiSettings;
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
 }
 
-export interface AiPreset {
-  id: string;
-  name: string;
-  baseUrl: string;
-  defaultModel: string;
-  requiresKey: boolean;
-  hint: string;
-}
+export type AiPreset = StudioAiPreset;
 
-export const AI_PRESETS: AiPreset[] = [
-  {
-    id: 'ollama',
-    name: 'Ollama (本地)',
-    baseUrl: 'http://localhost:11434/v1',
-    defaultModel: '',
-    requiresKey: false,
-    hint: '本地服务无需 API Key；启动 ollama serve 后点击「拉取模型列表」选择已安装的模型。'
-  },
-  {
-    id: 'lm_studio',
-    name: 'LM Studio (本地)',
-    baseUrl: 'http://localhost:1234/v1',
-    defaultModel: 'local-model',
-    requiresKey: false,
-    hint: '在 LM Studio Local Server 中开启服务后填入对应模型标识。'
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI 兼容',
-    baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
-    requiresKey: true,
-    hint: '支持任意兼容 /v1/chat/completions 协议的服务（如 OpenAI、DeepSeek、OneAPI、SiliconFlow 等）。'
-  },
-  {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
-    requiresKey: true,
-    hint: '填入 DeepSeek API Key 即可使用，密钥仅保存在本地独立配置中。'
-  }
-];
+export const AI_PRESETS: AiPreset[] = STUDIO_AI_PRESETS;
 
-export const DEFAULT_AI_SETTINGS: AiSettings = {
-  presetId: 'ollama',
-  baseUrl: 'http://localhost:11434/v1',
-  apiKey: '',
-  model: '',
-  temperature: 0.4
-};
-
-const LOCAL_AI_SETTINGS_KEY = 'game_canvas_ai_settings_v1';
+export const DEFAULT_AI_SETTINGS: AiSettings = DEFAULT_STUDIO_AI_SETTINGS;
 
 export async function loadAiSettings(): Promise<AiSettings> {
   if (isTauri()) {
     try {
       const s = await invoke<AiSettings>('core_load_ai_settings');
-      return { ...DEFAULT_AI_SETTINGS, ...s };
+      const merged = normalizeStudioAiSettings({ ...DEFAULT_AI_SETTINGS, ...s });
+      return useStudioAiStore.getState().syncSettingsFromExternal(merged);
     } catch {
-      return DEFAULT_AI_SETTINGS;
+      return useStudioAiStore.getState().settings;
     }
   }
-  try {
-    const raw = localStorage.getItem(LOCAL_AI_SETTINGS_KEY);
-    if (!raw) return DEFAULT_AI_SETTINGS;
-    return { ...DEFAULT_AI_SETTINGS, ...(JSON.parse(raw) as Partial<AiSettings>) };
-  } catch {
-    return DEFAULT_AI_SETTINGS;
-  }
+  const local = loadLocalStudioAiSettings();
+  return useStudioAiStore.getState().syncSettingsFromExternal(local);
 }
 
 export async function saveAiSettings(settings: AiSettings): Promise<void> {
-  if (isTauri()) {
-    await invoke('core_save_ai_settings', { settings });
-    return;
-  }
-  try {
-    localStorage.setItem(LOCAL_AI_SETTINGS_KEY, JSON.stringify(settings));
-  } catch {
-    // Ignore storage errors in browser preview mode
-  }
+  await useStudioAiStore.getState().updateAndSyncSettings(settings, async cleaned => {
+    await invoke('core_save_ai_settings', { settings: cleaned });
+  });
 }
 
 function normalizeUrl(baseUrl: string, suffix: string): string {
@@ -214,6 +159,12 @@ export async function requestChatCompletionStream(
       }
     };
     let unlistenEvent: (() => void) | null = null;
+    const handleAbort = () => {
+      void cancelAiStream(effectiveRequestId);
+    };
+    if (signal) {
+      signal.addEventListener('abort', handleAbort, { once: true });
+    }
     try {
       unlistenEvent = await listen<unknown>('ai-stream-chunk', ev => {
         if (receivedViaChannel || signal?.aborted) return;
@@ -226,6 +177,7 @@ export async function requestChatCompletionStream(
           const rec = payload as Record<string, unknown>;
           const evReqId = rec.requestId ?? rec.request_id;
           if (typeof evReqId === 'string' && evReqId && evReqId !== effectiveRequestId) return;
+          if (rec.done) return;
           const piece =
             typeof rec.delta === 'string'
               ? rec.delta
@@ -253,6 +205,7 @@ export async function requestChatCompletionStream(
         onEvent: channel
       });
     } finally {
+      if (signal) signal.removeEventListener('abort', handleAbort);
       if (unlistenEvent) unlistenEvent();
     }
   }

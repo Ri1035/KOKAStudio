@@ -4,6 +4,8 @@ import 'katex/dist/katex.min.css';
 import './doc.css';
 import { countMarkdown } from '@studio/shared/editor/wordCount';
 import { useStudioStore } from '@studio/shared/shell/studioStore';
+import { useStudioAiStore } from '@studio/shared/ai/studioAiStore';
+import type { DocReviewSuggestion } from '@studio/shared/ai/docAiReview';
 import {
   docAdapter,
   loadFavoritePaths,
@@ -294,6 +296,9 @@ export const DocWorkspace: React.FC = () => {
   const loadWorkspaceRoot = useCallback(
     async (dir: string | null, preferredPath?: string | null) => {
       setRootDir(dir);
+      if (dir) {
+        void useStudioAiStore.getState().syncGatewayPatch({ docDir: dir });
+      }
       const scopeKey = dir ?? '__demo__';
       setFavorites(loadFavoritePaths(scopeKey));
       try {
@@ -652,6 +657,48 @@ export const DocWorkspace: React.FC = () => {
       );
     },
     [applyBlockEdit, content]
+  );
+
+  // 将 AI 审稿建议写入为标准 Markdown 批注引用块（携带 Agent 作者前缀）
+  const handleApplyAiSuggestion = useCallback(
+    (suggestion: DocReviewSuggestion): boolean => {
+      const currentMd = latestStateRef.current.content;
+      const result = insertNoteBlock(currentMd, {
+        kind: suggestion.kind,
+        text: suggestion.text,
+        quote: suggestion.quote,
+        author: 'Agent'
+      });
+      return applyBlockEdit(result, '已将审稿建议写入批注');
+    },
+    [applyBlockEdit]
+  );
+
+  const handleApplyAllAiSuggestions = useCallback(
+    (suggestions: DocReviewSuggestion[]): number => {
+      let acc = latestStateRef.current.content;
+      let written = 0;
+      for (const s of suggestions) {
+        const res = insertNoteBlock(acc, {
+          kind: s.kind,
+          text: s.text,
+          quote: s.quote,
+          author: 'Agent'
+        });
+        if (typeof res.markdown === 'string') {
+          acc = res.markdown;
+          written += 1;
+        }
+      }
+      if (written > 0) {
+        setContent(acc);
+        showToast(`已批量写入 ${written} 条审稿批注`, 'success');
+      } else {
+        showToast('未能写入有效审稿建议', 'error');
+      }
+      return written;
+    },
+    [showToast]
   );
 
   // 点击批注正文高亮 -> 右侧对应卡片平滑滚入视口
@@ -1115,6 +1162,8 @@ export const DocWorkspace: React.FC = () => {
           {/* 第四栏：右侧批注协作栏（w-[340px]） */}
           {!isTypstFile && notesPanelOpen && (
             <DocNotesPanel
+              docTitle={activePath ? stripExt(activePath) : '未命名文档'}
+              markdown={content}
               notes={notes}
               headings={headings}
               activeNoteId={activeNoteId}
@@ -1132,6 +1181,8 @@ export const DocWorkspace: React.FC = () => {
               onAppendReply={handleAppendReply}
               onToggleReplyAccepted={handleToggleReplyAccepted}
               onReplaceQuote={handleReplaceQuote}
+              onApplyAiSuggestion={handleApplyAiSuggestion}
+              onApplyAllAiSuggestions={handleApplyAllAiSuggestions}
               onScrollLayout={scheduleRedrawLines}
             />
           )}

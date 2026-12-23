@@ -10,6 +10,7 @@ import {
 import { StudioSettingsModal } from './shared/shell/StudioSettingsModal';
 import { WorkspaceSwitcherModal } from './shared/shell/WorkspaceSwitcherModal';
 import { useStudioStore } from './shared/shell/studioStore';
+import { useStudioAiStore } from './shared/ai/studioAiStore';
 
 const GameWorkspace = lazy(() => import('./workspaces/game/App'));
 const DocWorkspace = lazy(() => import('./workspaces/doc/DocWorkspace'));
@@ -35,12 +36,14 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void hydrateFromBackend();
+    void useStudioAiStore.getState().hydrateAiAndGateway();
   }, [hydrateFromBackend]);
 
-  // 同步文档标题为两段式版本与当前激活工作台
+  // 同步文档标题为两段式版本与当前激活工作台，并通知本机外部 Agent 网关当前工作台
   useEffect(() => {
     const meta = WORKSPACE_MAP[activeWorkspace];
     document.title = `${STUDIO_NAME} ${STUDIO_VERSION} · ${meta.title}`;
+    void useStudioAiStore.getState().syncActiveWorkspaceToGateway(activeWorkspace);
   }, [activeWorkspace]);
 
   // 全局工作台快捷键：Alt+W 打开切换页，Alt+1/2/3 秒切三个工作台，Ctrl+, 打开全局设置

@@ -4,6 +4,19 @@
 
 ---
 
+## 2026-12-23 — `v1.3` 三合一统一 AI 配置、文档审稿助手与本机 Agent 网关交付
+
+- **核心交付**：
+  - Rust：`crates/studio-core/src/agent_gateway.rs`（8 个 REST 端点 + 防跨域/防 DNS 重绑定 + `studio-agent.json` 发现文件）+ `crates/studio-protocol` 网关协议 + `src-tauri` 共享 `Arc<AuthorizedDirs>` 与 3 项宿主命令（`core_agent_gateway_info` / `core_agent_gateway_sync` / `core_sync_ai_settings_to_all`）。
+  - 前端：`src/shared/ai/{studioAiStore,studioAiClient,docAiReview}.ts`、`StudioSettingsModal` 新增「AI 与外部 Agent」页签、「游戏构建」AI 配置双向联动、「文档批注」新增 `DocAiReviewDrawer` 流式审稿助手。
+- **自验证记录**：
+  - `npm test`：130 files / 969 tests passed；`npm run build`：0 errors。
+  - `cargo test --workspace`：116 tests passed；`cargo clippy --workspace --all-targets -- -D warnings`：0 warnings。
+  - `npm run verify:clean`：`v1.3` 合规校验通过。
+  - `ego-browser` 实机核验全局 AI/网关设置页截图及文档批注 AI 审稿抽屉零运行时错误。
+
+---
+
 ## 2026-12-23 — `v1.2` 小说创作全量迁入、三合一联调与性能优先正式打包验收
 
 - **源项目同步快照（严格只读，验证三源仓 0 改动）**：

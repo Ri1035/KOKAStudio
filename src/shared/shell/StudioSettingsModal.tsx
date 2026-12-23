@@ -1,14 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import {
+  Bot,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   Layers,
   Minimize2,
   Palette,
   Power,
+  Radio,
+  RefreshCw,
+  Save,
   Settings,
+  ShieldCheck,
   Star,
   Trash2,
   Upload,
@@ -18,8 +27,18 @@ import {
   STUDIO_MAIN_ICON,
   STUDIO_NAME,
   STUDIO_VERSION,
-  WORKSPACE_LIST
+  WORKSPACE_LIST,
+  WORKSPACE_MAP
 } from '../constants';
+import {
+  buildUnifiedAgentPrompt,
+  listStudioAiModels
+} from '../ai/studioAiClient';
+import {
+  STUDIO_AI_PRESETS,
+  useStudioAiStore,
+  type StudioAiSettings
+} from '../ai/studioAiStore';
 import {
   BUILTIN_THEMES,
   exportThemeTemplateJson,
@@ -63,9 +82,33 @@ export const StudioSettingsModal: React.FC = () => {
   });
   const [licenseInput, setLicenseInput] = useState('');
 
+  // 全局统一 AI 配置与外部 Agent HTTP 网关状态
+  const aiSettings = useStudioAiStore(s => s.settings);
+  const gatewayInfo = useStudioAiStore(s => s.gatewayInfo);
+  const hydrateAiAndGateway = useStudioAiStore(s => s.hydrateAiAndGateway);
+  const updateAndSyncSettings = useStudioAiStore(s => s.updateAndSyncSettings);
+  const refreshGatewayInfo = useStudioAiStore(s => s.refreshGatewayInfo);
+  const setGatewayWritesEnabled = useStudioAiStore(s => s.setGatewayWritesEnabled);
+
+  const [aiDraft, setAiDraft] = useState<StudioAiSettings>(aiSettings);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [savingAi, setSavingAi] = useState(false);
+  const [refreshingGateway, setRefreshingGateway] = useState(false);
+  const [togglingWrites, setTogglingWrites] = useState(false);
+  const [promptPreviewOpen, setPromptPreviewOpen] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  useEffect(() => {
+    setAiDraft(aiSettings);
+  }, [aiSettings]);
+
   useEffect(() => {
     if (!open) return;
     setNotice(null);
+    setCopiedPrompt(false);
+    void hydrateAiAndGateway();
     if (isTauri()) {
       void invoke<LicenseStatusView>('license_get_status')
         .then(res => {
@@ -75,7 +118,12 @@ export const StudioSettingsModal: React.FC = () => {
         })
         .catch(() => {});
     }
-  }, [open]);
+  }, [open, hydrateAiAndGateway]);
+
+  useEffect(() => {
+    if (!open || section !== 'ai') return;
+    void refreshGatewayInfo();
+  }, [open, section, refreshGatewayInfo]);
 
   useEffect(() => {
     if (!open) return;
@@ -150,11 +198,138 @@ export const StudioSettingsModal: React.FC = () => {
     }
   };
 
+  const handleApplyAiPreset = (presetId: string) => {
+    const preset = STUDIO_AI_PRESETS.find(p => p.id === presetId);
+    if (!preset) return;
+    setAiDraft(prev => ({
+      ...prev,
+      presetId: preset.id,
+      baseUrl: preset.baseUrl,
+      model: preset.defaultModel
+    }));
+    setFetchedModels([]);
+    showFeedback('ok', `已填入「${preset.name}」服务商默认地址，请补充密钥/模型后保存并同步。`);
+  };
+
+  const handleFetchAiModels = async () => {
+    setLoadingModels(true);
+    setNotice(null);
+    try {
+      const list = await listStudioAiModels(aiDraft.baseUrl, aiDraft.apiKey);
+      setFetchedModels(list);
+      if (list.length > 0 && !aiDraft.model.trim()) {
+        setAiDraft(prev => ({ ...prev, model: list[0]! }));
+      }
+      showFeedback(
+        'ok',
+        list.length > 0
+          ? `已拉取 ${list.length} 个可用模型，可从下拉框直接选择。`
+          : '连接成功，但该服务端点未返回模型列表，请手动填写模型名。'
+      );
+    } catch (err) {
+      showFeedback('err', err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  const handleSaveAiSettings = async () => {
+    setSavingAi(true);
+    setNotice(null);
+    try {
+      const saved = await updateAndSyncSettings({
+        ...aiDraft,
+        baseUrl: aiDraft.baseUrl.trim(),
+        apiKey: aiDraft.apiKey.trim(),
+        model: aiDraft.model.trim()
+      });
+      setAiDraft(saved);
+      showFeedback(
+        'ok',
+        `已保存并同步 AI 配置至游戏构建、文档批注与小说创作全部工作台（模型：${saved.model || '未指定'}）。`
+      );
+    } catch (err) {
+      showFeedback('err', `保存并同步失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingAi(false);
+    }
+  };
+
+  const handleRefreshGateway = async () => {
+    setRefreshingGateway(true);
+    try {
+      const info = await refreshGatewayInfo();
+      if (!isTauri()) {
+        showFeedback('ok', '当前为浏览器预览模式；启动桌面端应用后即可自动运行本机外部 Agent HTTP 网关。');
+      } else if (info?.running) {
+        showFeedback('ok', `外部 Agent 网关运行正常：${info.baseUrl || `http://127.0.0.1:${info.port}`}`);
+      } else {
+        showFeedback('err', '未检测到运行中的外部 Agent 网关，请稍后重试刷新。');
+      }
+    } finally {
+      setRefreshingGateway(false);
+    }
+  };
+
+  const handleToggleGatewayWrites = async () => {
+    const nextEnabled = !Boolean(gatewayInfo?.writesEnabled);
+    setTogglingWrites(true);
+    try {
+      const updated = await setGatewayWritesEnabled(nextEnabled);
+      if (!isTauri() && !updated) {
+        showFeedback('err', '浏览器预览模式下无本机网关进程，请在桌面端切换外部写入权限。');
+        return;
+      }
+      showFeedback(
+        'ok',
+        nextEnabled
+          ? '已开启外部 Agent 写入权限（允许通过本机 HTTP 网关写入批注与画布补丁）。'
+          : '已切换为只读模式（外部 Agent 仅可读取状态与文档，无法写入）。'
+      );
+    } catch (err) {
+      showFeedback('err', `更新写入开关失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setTogglingWrites(false);
+    }
+  };
+
+  const handleCopyUnifiedAgentPrompt = async () => {
+    const promptText = buildUnifiedAgentPrompt(gatewayInfo);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(promptText);
+      } else {
+        throw new Error('clipboard unavailable');
+      }
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = promptText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedPrompt(true);
+    window.setTimeout(() => setCopiedPrompt(false), 1800);
+    showFeedback('ok', '已复制三合一外部 Agent 接入提示词，可直接粘贴给外部 CLI / AI 助手连接本机网关。');
+  };
+
   const navItems: { id: StudioSettingsSection; label: string; icon: React.ReactNode }[] = [
     { id: 'workspaces', label: '工作台与默认页', icon: <Layers className="w-3.5 h-3.5" /> },
     { id: 'themes', label: 'UI 主题与换肤', icon: <Palette className="w-3.5 h-3.5" /> },
+    { id: 'ai', label: 'AI 与外部 Agent', icon: <Bot className="w-3.5 h-3.5" /> },
     { id: 'tray_license', label: '托盘与授权关于', icon: <KeyRound className="w-3.5 h-3.5" /> }
   ];
+
+  const currentAiPreset = STUDIO_AI_PRESETS.find(p => p.id === aiDraft.presetId);
+  const desktopRuntime = isTauri();
+  const gatewayRunning = Boolean(desktopRuntime && gatewayInfo?.running);
+  const gatewayEndpointText = gatewayRunning
+    ? (gatewayInfo?.baseUrl || `http://127.0.0.1:${gatewayInfo?.port ?? 0}`)
+    : '未启动';
+  const unifiedAgentPrompt = buildUnifiedAgentPrompt(gatewayInfo);
 
   return (
     <div
@@ -516,6 +691,481 @@ export const StudioSettingsModal: React.FC = () => {
                       <span>导入并应用自定义主题</span>
                     </button>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {section === 'ai' && (
+              <div className="space-y-5">
+                {/* 卡片 1：全局 AI 模型服务配置 */}
+                <div
+                  className="p-4 rounded-xl border space-y-4"
+                  style={{
+                    backgroundColor: 'var(--koka-bg-canvas)',
+                    borderColor: 'var(--koka-border)'
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <div className="font-bold text-sm flex items-center gap-1.5">
+                        <Bot className="w-4 h-4" style={{ color: 'var(--koka-accent)' }} />
+                        <span>全局 AI 模型服务（三工作台统一同步）</span>
+                      </div>
+                      <p className="text-[11px] mt-0.5 flex items-center gap-1" style={{ color: 'var(--koka-text-muted)' }}>
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>密钥仅保存在本机应用配置，保存后实时同步至游戏构建、文档批注审稿与小说创作。</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 4 档服务商快捷预设 */}
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-medium" style={{ color: 'var(--koka-text-muted)' }}>
+                      服务商快捷预设
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {STUDIO_AI_PRESETS.map(preset => {
+                        const selected = aiDraft.presetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            data-testid={`studio-ai-preset-${preset.id}`}
+                            onClick={() => handleApplyAiPreset(preset.id)}
+                            className="px-2.5 py-2 rounded-lg border text-left text-[11px] transition-colors cursor-pointer"
+                            style={{
+                              backgroundColor: selected ? 'var(--koka-accent-soft)' : 'var(--koka-bg-surface)',
+                              borderColor: selected ? 'var(--koka-accent)' : 'var(--koka-border-strong)',
+                              color: selected ? 'var(--koka-accent-text)' : 'var(--koka-text-main)',
+                              fontWeight: selected ? 600 : 500
+                            }}
+                          >
+                            {preset.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {currentAiPreset && (
+                      <p className="text-[11px]" style={{ color: 'var(--koka-text-muted)' }}>
+                        {currentAiPreset.hint}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Base URL */}
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium" style={{ color: 'var(--koka-text-muted)' }}>
+                      Base URL（OpenAI 兼容接口地址）
+                    </label>
+                    <input
+                      type="text"
+                      value={aiDraft.baseUrl}
+                      onChange={e => setAiDraft(prev => ({ ...prev, baseUrl: e.target.value }))}
+                      placeholder="http://localhost:11434/v1"
+                      className="w-full px-3 py-2 rounded-lg border font-mono text-[11.5px] focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--koka-bg-surface)',
+                        borderColor: 'var(--koka-border-strong)',
+                        color: 'var(--koka-text-main)'
+                      }}
+                    />
+                  </div>
+
+                  {/* API Key + 眼睛显隐切换 */}
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium" style={{ color: 'var(--koka-text-muted)' }}>
+                      API Key（本地 Ollama / LM Studio 可留空）
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        value={aiDraft.apiKey}
+                        onChange={e => setAiDraft(prev => ({ ...prev, apiKey: e.target.value }))}
+                        placeholder="sk-..."
+                        className="flex-1 px-3 py-2 rounded-lg border font-mono text-[11.5px] focus:outline-none"
+                        style={{
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          borderColor: 'var(--koka-border-strong)',
+                          color: 'var(--koka-text-main)'
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowApiKey(prev => !prev)}
+                        aria-label={showApiKey ? '隐藏 API Key' : '显示 API Key'}
+                        title={showApiKey ? '隐藏密钥' : '显示密钥'}
+                        className="px-2.5 py-2 rounded-lg border hover:opacity-90 cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          borderColor: 'var(--koka-border-strong)',
+                          color: 'var(--koka-text-muted)'
+                        }}
+                      >
+                        {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 模型名称 + 拉取模型列表 + 下拉选择 */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium" style={{ color: 'var(--koka-text-muted)' }}>
+                        模型名称 (Model)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={loadingModels}
+                        onClick={() => void handleFetchAiModels()}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline disabled:opacity-50 cursor-pointer"
+                        style={{ color: 'var(--koka-accent-text)' }}
+                      >
+                        <RefreshCw className={`w-3 h-3 ${loadingModels ? 'animate-spin' : ''}`} />
+                        <span>{loadingModels ? '拉取中...' : '拉取模型列表'}</span>
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={aiDraft.model}
+                      onChange={e => setAiDraft(prev => ({ ...prev, model: e.target.value }))}
+                      placeholder="输入模型标识（如 deepseek-chat / gpt-4o-mini / qwen2.5:14b）"
+                      className="w-full px-3 py-2 rounded-lg border font-mono text-[11.5px] focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--koka-bg-surface)',
+                        borderColor: 'var(--koka-border-strong)',
+                        color: 'var(--koka-text-main)'
+                      }}
+                    />
+                    {fetchedModels.length > 0 && (
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <span className="text-[11px] shrink-0" style={{ color: 'var(--koka-text-muted)' }}>
+                          快速选择：
+                        </span>
+                        <select
+                          aria-label="从已拉取模型列表选择"
+                          value={fetchedModels.includes(aiDraft.model) ? aiDraft.model : ''}
+                          onChange={e => {
+                            if (e.target.value) {
+                              setAiDraft(prev => ({ ...prev, model: e.target.value }));
+                            }
+                          }}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg border font-mono text-[11px] focus:outline-none cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--koka-bg-surface)',
+                            borderColor: 'var(--koka-border-strong)',
+                            color: 'var(--koka-text-main)'
+                          }}
+                        >
+                          <option value="">-- 选择已拉取的 {fetchedModels.length} 个模型 --</option>
+                          {fetchedModels.map(m => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Temperature 调节 */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium" style={{ color: 'var(--koka-text-muted)' }}>
+                        采样温度 (Temperature)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={0}
+                          max={2}
+                          step={0.1}
+                          value={aiDraft.temperature}
+                          onChange={e => {
+                            const val = parseFloat(e.target.value);
+                            if (Number.isFinite(val)) {
+                              setAiDraft(prev => ({
+                                ...prev,
+                                temperature: Math.max(0, Math.min(2, val))
+                              }));
+                            }
+                          }}
+                          className="w-16 px-2 py-0.5 rounded border font-mono text-[11px] text-right focus:outline-none"
+                          style={{
+                            backgroundColor: 'var(--koka-bg-surface)',
+                            borderColor: 'var(--koka-border-strong)',
+                            color: 'var(--koka-text-main)'
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1.5}
+                      step={0.1}
+                      value={Math.min(1.5, aiDraft.temperature)}
+                      onChange={e =>
+                        setAiDraft(prev => ({
+                          ...prev,
+                          temperature: parseFloat(e.target.value)
+                        }))
+                      }
+                      className="w-full cursor-pointer"
+                      style={{ accentColor: 'var(--koka-accent)' }}
+                    />
+                  </div>
+
+                  {/* 保存并同步主按钮 */}
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px]" style={{ color: 'var(--koka-text-muted)' }}>
+                      当前生效模型：<code className="font-mono">{aiSettings.model || '未配置'}</code>
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="studio-ai-save-btn"
+                      disabled={savingAi}
+                      onClick={() => void handleSaveAiSettings()}
+                      className="px-3.5 py-2 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--koka-accent)' }}
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{savingAi ? '保存同步中...' : '保存并同步至全部工作台'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 卡片 2：本机外部 Agent HTTP 网关 */}
+                <div
+                  className="p-4 rounded-xl border space-y-3.5"
+                  style={{
+                    backgroundColor: 'var(--koka-bg-canvas)',
+                    borderColor: 'var(--koka-border)'
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <div className="font-bold text-sm flex items-center gap-2">
+                        <Radio className="w-4 h-4" style={{ color: 'var(--koka-accent)' }} />
+                        <span>本机外部 Agent HTTP 网关</span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            gatewayRunning
+                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                              : 'border-amber-500/35 bg-amber-500/12 text-amber-400'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              gatewayRunning ? 'bg-emerald-400' : 'bg-amber-400'
+                            }`}
+                          />
+                          {gatewayRunning ? '运行中' : desktopRuntime ? '未就绪' : '仅桌面端可用'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--koka-text-muted)' }}>
+                        统一提供游戏画布、文档批注与小说设定库回环 HTTP 协议，供外部 CLI / 编程 Agent 免插件直接接入。
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 桌面端端点信息 vs 浏览器预览提示 */}
+                  {desktopRuntime ? (
+                    <div
+                      className="p-3 rounded-xl border space-y-2 text-[11px]"
+                      style={{
+                        backgroundColor: 'var(--koka-bg-surface)',
+                        borderColor: 'var(--koka-border)'
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span style={{ color: 'var(--koka-text-muted)' }}>回环监听地址</span>
+                        <code className="font-mono font-semibold select-all" style={{ color: 'var(--koka-accent-text)' }}>
+                          {gatewayEndpointText}
+                        </code>
+                      </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="shrink-0" style={{ color: 'var(--koka-text-muted)' }}>
+                          发现文件 (studio-agent.json)
+                        </span>
+                        <code
+                          className="font-mono text-[10.5px] text-right break-all select-all"
+                          style={{ color: 'var(--koka-text-main)' }}
+                        >
+                          {gatewayInfo?.discoveryPath || '暂未生成'}
+                        </code>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      className="p-3 rounded-xl border text-[11px] leading-relaxed"
+                      style={{
+                        backgroundColor: 'var(--koka-bg-surface)',
+                        borderColor: 'var(--koka-border)',
+                        color: 'var(--koka-text-muted)'
+                      }}
+                    >
+                      当前正处于浏览器预览模式；启动 {STUDIO_NAME} {STUDIO_VERSION} 桌面端后，将在 <code className="font-mono">127.0.0.1</code> 自动启动三合一外部 Agent HTTP 网关，并在应用配置目录写入 <code className="font-mono">studio-agent.json</code> 发现文件。
+                    </div>
+                  )}
+
+                  {/* 允许外部 Agent 写入开关 */}
+                  <div
+                    className="p-3 rounded-xl border flex items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: 'var(--koka-bg-surface)',
+                      borderColor: 'var(--koka-border)'
+                    }}
+                  >
+                    <div>
+                      <div className="font-semibold text-xs">允许外部 Agent 写入（POST 变更接口）</div>
+                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--koka-text-muted)' }}>
+                        关闭时网关仅响应只读查询；开启后外部 Agent 可向文档写入批注或向游戏画布提交增量补丁。
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="studio-gateway-writes-toggle"
+                      disabled={togglingWrites || (!desktopRuntime && !gatewayInfo)}
+                      onClick={() => void handleToggleGatewayWrites()}
+                      className="px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-45"
+                      style={{
+                        backgroundColor: gatewayInfo?.writesEnabled ? 'var(--koka-accent)' : 'var(--koka-bg-elevated)',
+                        color: gatewayInfo?.writesEnabled ? '#ffffff' : 'var(--koka-text-muted)',
+                        border: '1px solid var(--koka-border-strong)'
+                      }}
+                    >
+                      {gatewayInfo?.writesEnabled ? '允许写入' : '仅只读'}
+                    </button>
+                  </div>
+
+                  {/* 三工作台绑定目录状态 */}
+                  <div
+                    className="p-3 rounded-xl border space-y-2"
+                    style={{
+                      backgroundColor: 'var(--koka-bg-surface)',
+                      borderColor: 'var(--koka-border)'
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold">当前三工作台绑定目录状态</span>
+                      <span style={{ color: 'var(--koka-text-muted)' }}>
+                        当前激活：
+                        <strong style={{ color: 'var(--koka-accent-text)' }}>
+                          {WORKSPACE_MAP[gatewayInfo?.activeWorkspace ?? activeWorkspace].title}
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 text-[11px]">
+                      {[
+                        {
+                          id: 'game' as const,
+                          label: '游戏构建',
+                          dir: gatewayInfo?.gameDir,
+                          emptyText: '未绑定本地项目目录'
+                        },
+                        {
+                          id: 'doc' as const,
+                          label: '文档批注',
+                          dir: gatewayInfo?.docDir,
+                          emptyText: '使用内置示范库（未绑定本地目录）'
+                        },
+                        {
+                          id: 'novel' as const,
+                          label: '小说创作',
+                          dir: gatewayInfo?.novelDir,
+                          emptyText: '未绑定本地设定库',
+                          extra: gatewayInfo?.novelAgentPort ? `内嵌端口 :${gatewayInfo.novelAgentPort}` : null
+                        }
+                      ].map(row => (
+                        <div
+                          key={row.id}
+                          className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg border"
+                          style={{
+                            backgroundColor: 'var(--koka-bg-canvas)',
+                            borderColor:
+                              (gatewayInfo?.activeWorkspace ?? activeWorkspace) === row.id
+                                ? 'var(--koka-accent)'
+                                : 'var(--koka-border)'
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="font-semibold">{row.label}</span>
+                            {row.extra && (
+                              <span
+                                className="px-1.5 py-0.2 rounded font-mono text-[10px]"
+                                style={{
+                                  backgroundColor: 'var(--koka-accent-soft)',
+                                  color: 'var(--koka-accent-text)'
+                                }}
+                              >
+                                {row.extra}
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className="font-mono text-[10.5px] text-right break-all"
+                            style={{ color: row.dir ? 'var(--koka-text-main)' : 'var(--koka-text-faint)' }}
+                          >
+                            {row.dir || row.emptyText}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 操作按钮行：刷新状态 + 一键复制三合一接入提示词 */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPromptPreviewOpen(prev => !prev)}
+                      className="text-[11px] inline-flex items-center gap-1 hover:underline cursor-pointer"
+                      style={{ color: 'var(--koka-text-muted)' }}
+                    >
+                      {promptPreviewOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      <span>{promptPreviewOpen ? '收起接入提示词预览' : '预览三合一接入提示词'}</span>
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="studio-gateway-refresh-btn"
+                        disabled={refreshingGateway}
+                        onClick={() => void handleRefreshGateway()}
+                        className="px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-90 cursor-pointer disabled:opacity-50"
+                        style={{
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          borderColor: 'var(--koka-border-strong)',
+                          color: 'var(--koka-text-main)'
+                        }}
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${refreshingGateway ? 'animate-spin' : ''}`} />
+                        <span>刷新状态</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="copy-unified-agent-prompt-btn"
+                        onClick={() => void handleCopyUnifiedAgentPrompt()}
+                        className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90"
+                        style={{ backgroundColor: 'var(--koka-accent)' }}
+                      >
+                        {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedPrompt ? '已复制提示词' : '一键复制三合一接入提示词'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {promptPreviewOpen && (
+                    <pre
+                      className="p-3 rounded-xl border font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
+                      style={{
+                        backgroundColor: 'var(--koka-bg-surface)',
+                        borderColor: 'var(--koka-border-strong)',
+                        color: 'var(--koka-text-muted)'
+                      }}
+                    >
+                      {unifiedAgentPrompt}
+                    </pre>
+                  )}
                 </div>
               </div>
             )}

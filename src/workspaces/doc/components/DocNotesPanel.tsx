@@ -10,13 +10,16 @@ import {
   Edit3,
   GitCommitHorizontal,
   MessageSquarePlus,
+  MessageSquareText,
   Plus,
   Replace,
   Search,
   Send,
+  Sparkles,
   Trash2,
   X
 } from 'lucide-react';
+import type { DocReviewSuggestion } from '@studio/shared/ai/docAiReview';
 import {
   buildNoteIndex,
   NOTE_KIND_META,
@@ -24,8 +27,11 @@ import {
   type PreviewNote,
   type PreviewNoteKind
 } from '../core/notes';
+import { DocAiReviewDrawer } from './DocAiReviewDrawer';
 
 interface DocNotesPanelProps {
+  docTitle: string;
+  markdown: string;
   notes: PreviewNote[];
   headings: HeadingEntry[];
   activeNoteId: string | null;
@@ -43,6 +49,8 @@ interface DocNotesPanelProps {
   onAppendReply: (blockIndex: number, text: string) => void;
   onToggleReplyAccepted: (blockIndex: number, replyIndex: number) => void;
   onReplaceQuote: (blockIndex: number, replacement: string, quoteOccurrence: number, markReplyIndex?: number) => void;
+  onApplyAiSuggestion: (suggestion: DocReviewSuggestion) => boolean;
+  onApplyAllAiSuggestions: (suggestions: DocReviewSuggestion[]) => number;
   onScrollLayout: () => void;
 }
 
@@ -63,6 +71,8 @@ const NEW_NOTE_KINDS: Array<{ kind: Exclude<PreviewNoteKind, 'answer'>; label: s
 ];
 
 export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
+  docTitle,
+  markdown,
   notes,
   headings,
   activeNoteId,
@@ -80,8 +90,11 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
   onAppendReply,
   onToggleReplyAccepted,
   onReplaceQuote,
+  onApplyAiSuggestion,
+  onApplyAllAiSuggestions,
   onScrollLayout
 }) => {
+  const [panelMode, setPanelMode] = useState<'notes' | 'ai'>('notes');
   const [kindFilter, setKindFilter] = useState<'all' | PreviewNoteKind>('all');
   const [keyword, setKeyword] = useState('');
   const [creatingNote, setCreatingNote] = useState(false);
@@ -178,6 +191,13 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
     setReplyDrafts((prev) => ({ ...prev, [note.id]: '' }));
   };
 
+  const switchPanelMode = (nextMode: 'notes' | 'ai') => {
+    setPanelMode(nextMode);
+    window.requestAnimationFrame(() => {
+      onScrollLayout();
+    });
+  };
+
   return (
     <aside
       className="w-[300px] xl:w-[340px] shrink-0 border-l flex flex-col min-h-0"
@@ -186,6 +206,79 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
         borderColor: 'var(--koka-border)'
       }}
     >
+      {/* 顶部模式切换条：在右侧批注栏内无遮挡切换「批注列表」与「AI 审稿」 */}
+      <div
+        className="px-2.5 py-2 border-b flex items-center justify-between gap-1.5 shrink-0 select-none"
+        style={{
+          backgroundColor: 'var(--koka-bg-canvas)',
+          borderColor: 'var(--koka-border)'
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => switchPanelMode('notes')}
+          className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] transition-colors cursor-pointer"
+          style={
+            panelMode === 'notes'
+              ? {
+                  backgroundColor: 'var(--koka-accent-soft)',
+                  borderColor: 'var(--koka-accent)',
+                  color: 'var(--koka-accent-text)',
+                  fontWeight: 600
+                }
+              : {
+                  backgroundColor: 'transparent',
+                  borderColor: 'transparent',
+                  color: 'var(--koka-text-muted)',
+                  fontWeight: 500
+                }
+          }
+        >
+          <MessageSquareText className="w-3.5 h-3.5" />
+          <span>批注列表</span>
+          <span className="font-mono text-[10px] opacity-80">({notes.length})</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="doc-ai-review-toggle"
+          onClick={() => switchPanelMode(panelMode === 'ai' ? 'notes' : 'ai')}
+          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] transition-colors cursor-pointer shrink-0"
+          style={
+            panelMode === 'ai'
+              ? {
+                  backgroundColor: 'var(--koka-accent)',
+                  borderColor: 'var(--koka-accent)',
+                  color: '#ffffff',
+                  fontWeight: 600
+                }
+              : {
+                  backgroundColor: 'var(--koka-bg-elevated)',
+                  borderColor: 'var(--koka-border-strong)',
+                  color: 'var(--koka-text-main)',
+                  fontWeight: 500
+                }
+          }
+          title={panelMode === 'ai' ? '返回批注列表' : '打开流式 AI 审稿协作面板'}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>AI 审稿</span>
+        </button>
+      </div>
+
+      {/* 视图 B：AI 审稿面板（保活，切回批注列表再切回时不丢失审稿进度与结果） */}
+      <div className={panelMode === 'ai' ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
+        <DocAiReviewDrawer
+          docTitle={docTitle}
+          markdown={markdown}
+          onApplySuggestion={onApplyAiSuggestion}
+          onApplyAllSuggestions={onApplyAllAiSuggestions}
+          onSwitchToNotesList={() => switchPanelMode('notes')}
+        />
+      </div>
+
+      {/* 视图 A：原有批注列表视图 */}
+      <div className={panelMode === 'notes' ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
       {/* 顶部控制区：筛选胶囊 + 关键词搜索 + 导航与连线开关 */}
       <div
         className="p-2.5 border-b space-y-2 shrink-0 select-none"
@@ -849,6 +942,7 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
             </section>
           ))
         )}
+      </div>
       </div>
     </aside>
   );

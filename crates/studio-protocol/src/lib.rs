@@ -320,6 +320,43 @@ pub struct DocFsChangedEvent {
     pub changed_paths: Vec<String>,
 }
 
+// ==================== 统一本机外部 Agent 网关协议结构 ====================
+
+/// 统一本机外部 Agent HTTP 网关运行态信息。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentGatewayInfo {
+    pub running: bool,
+    pub port: u16,
+    pub base_url: String,
+    pub discovery_path: Option<String>,
+    pub active_workspace: WorkspaceId,
+    pub game_dir: Option<String>,
+    pub doc_dir: Option<String>,
+    pub novel_dir: Option<String>,
+    pub novel_agent_port: Option<u16>,
+    pub writes_enabled: bool,
+}
+
+/// 统一本机外部 Agent HTTP 网关上下文增量补丁。
+///
+/// `game_dir` / `doc_dir` / `novel_dir` 传入空字符串 `""` 时清空对应绑定（`None`），
+/// 非空字符串则更新为 `Some(...)`，省略或 `null` 表示保持原值不变。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentGatewayContextPatch {
+    #[serde(default)]
+    pub active_workspace: Option<WorkspaceId>,
+    #[serde(default)]
+    pub game_dir: Option<String>,
+    #[serde(default)]
+    pub doc_dir: Option<String>,
+    #[serde(default)]
+    pub novel_dir: Option<String>,
+    #[serde(default)]
+    pub writes_enabled: Option<bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,5 +505,45 @@ mod tests {
         let evt_val = serde_json::to_value(&evt).unwrap();
         assert_eq!(evt_val["rootDir"], "C:/docs");
         assert_eq!(evt_val["changedPaths"][0], "notes/ch1.md");
+    }
+
+    #[test]
+    fn agent_gateway_protocol_structs_camel_case_roundtrip() {
+        let info = AgentGatewayInfo {
+            running: true,
+            port: 43123,
+            base_url: "http://127.0.0.1:43123".to_string(),
+            discovery_path: Some("C:/cfg/studio-agent.json".to_string()),
+            active_workspace: WorkspaceId::Doc,
+            game_dir: Some("C:/proj/game".to_string()),
+            doc_dir: Some("C:/proj/doc".to_string()),
+            novel_dir: None,
+            novel_agent_port: Some(43999),
+            writes_enabled: true,
+        };
+        let val = serde_json::to_value(&info).unwrap();
+        assert_eq!(val["running"], true);
+        assert_eq!(val["port"], 43123);
+        assert_eq!(val["baseUrl"], "http://127.0.0.1:43123");
+        assert_eq!(val["discoveryPath"], "C:/cfg/studio-agent.json");
+        assert_eq!(val["activeWorkspace"], "doc");
+        assert_eq!(val["gameDir"], "C:/proj/game");
+        assert_eq!(val["docDir"], "C:/proj/doc");
+        assert!(val["novelDir"].is_null());
+        assert_eq!(val["novelAgentPort"], 43999);
+        assert_eq!(val["writesEnabled"], true);
+
+        let parsed: AgentGatewayInfo = serde_json::from_value(val).unwrap();
+        assert_eq!(parsed, info);
+
+        let patch: AgentGatewayContextPatch = serde_json::from_str(
+            r#"{"activeWorkspace":"novel","gameDir":"","writesEnabled":false}"#,
+        )
+        .unwrap();
+        assert_eq!(patch.active_workspace, Some(WorkspaceId::Novel));
+        assert_eq!(patch.game_dir.as_deref(), Some(""));
+        assert_eq!(patch.doc_dir, None);
+        assert_eq!(patch.novel_dir, None);
+        assert_eq!(patch.writes_enabled, Some(false));
     }
 }

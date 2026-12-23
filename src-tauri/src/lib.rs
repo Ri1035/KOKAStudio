@@ -21,7 +21,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use studio_core::agent_gateway::StudioAgentGateway;
 use studio_core::ai_stream::{
     chat_completion, execute_chat_completion_stream, list_models, AiRuntimeState,
 };
@@ -34,10 +35,11 @@ use studio_license::{
     load_license_status_from_dir, DEFAULT_PUBLIC_KEY_BYTES,
 };
 use studio_protocol::{
-    AgentBridgeCommand, AiSettings, ChatMessage, DocFileContent, DocGitCommitEntry, DocGitStatus,
-    DocRootEntry, DocSaveAssetResult, DocSaveResult, DocTreeNode, DocTypstCompileResult,
-    ExportResult, ImportedMarkdownFile, LicenseStatus, PickedEngineTableFile, RecentProjectEntry,
-    SaveAssetResult, SnapshotEntry, StudioShellSettings,
+    AgentBridgeCommand, AgentGatewayContextPatch, AgentGatewayInfo, AiSettings, ChatMessage,
+    DocFileContent, DocGitCommitEntry, DocGitStatus, DocRootEntry, DocSaveAssetResult,
+    DocSaveResult, DocTreeNode, DocTypstCompileResult, ExportResult, ImportedMarkdownFile,
+    LicenseStatus, PickedEngineTableFile, RecentProjectEntry, SaveAssetResult, SnapshotEntry,
+    StudioShellSettings, WorkspaceId,
 };
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -107,6 +109,17 @@ fn persist_close_to_tray_flag(app: &AppHandle, enabled: bool) -> Result<(), Stri
     save_studio_settings_to_dir(&cfg_dir, &studio_settings)
 }
 
+fn read_novel_http_port(
+    app: &AppHandle,
+    novel_http: State<'_, novel_engine::agent_http::AgentHttpState>,
+) -> Option<u16> {
+    let info = novel_engine::agent_http::agent_http_info(app.clone(), novel_http);
+    info.get("port")
+        .and_then(|v| v.as_u64())
+        .and_then(|p| u16::try_from(p).ok())
+        .filter(|&p| p > 0)
+}
+
 // ==================== core_* 共享宿主命令 ====================
 
 #[tauri::command]
@@ -149,12 +162,41 @@ fn core_set_close_to_tray(
 
 #[tauri::command]
 fn core_open_in_explorer(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     sub_dir: Option<String>,
 ) -> Result<String, String> {
     let base = auth.ensure(&dir_path)?;
     open_directory_in_explorer(&base, sub_dir.as_deref())
+}
+
+#[tauri::command]
+fn core_agent_gateway_info(
+    app: AppHandle,
+    gateway: State<'_, StudioAgentGateway>,
+    novel_http: State<'_, novel_engine::agent_http::AgentHttpState>,
+) -> AgentGatewayInfo {
+    let novel_port = read_novel_http_port(&app, novel_http);
+    gateway.set_novel_agent_port(novel_port);
+    gateway.info()
+}
+
+#[tauri::command]
+fn core_agent_gateway_sync(
+    app: AppHandle,
+    gateway: State<'_, StudioAgentGateway>,
+    novel_http: State<'_, novel_engine::agent_http::AgentHttpState>,
+    patch: AgentGatewayContextPatch,
+) -> AgentGatewayInfo {
+    let novel_port = read_novel_http_port(&app, novel_http);
+    gateway.set_novel_agent_port(novel_port);
+    if let Some(enabled) = patch.writes_enabled {
+        novel_engine::agent_http::agent_http_set_writes(
+            app.state::<novel_engine::agent_http::AgentHttpState>(),
+            enabled,
+        );
+    }
+    gateway.update_context(patch)
 }
 
 #[tauri::command]
@@ -169,6 +211,20 @@ fn core_load_ai_settings(app: AppHandle) -> AiSettings {
 fn core_save_ai_settings(app: AppHandle, settings: AiSettings) -> Result<(), String> {
     let cfg_dir = app_config_dir_path(&app)?;
     save_ai_settings_to_dir(&cfg_dir, &settings)
+}
+
+#[tauri::command]
+fn core_sync_ai_settings_to_all(app: AppHandle, settings: AiSettings) -> Result<(), String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    save_ai_settings_to_dir(&cfg_dir, &settings)?;
+    if !settings.api_key.trim().is_empty() {
+        if let Err(err) = novel_engine::agent::secrets::set_api_key(settings.api_key.trim()) {
+            log::warn!(
+                "同步 AI API Key 至小说助手系统钥匙串失败（已忽略，不影响主配置保存）：{err}"
+            );
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -287,7 +343,8 @@ fn license_deactivate(app: AppHandle) -> Result<LicenseStatus, String> {
 #[tauri::command]
 async fn game_select_project_dir(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    gateway: State<'_, StudioAgentGateway>,
 ) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog()
@@ -308,6 +365,10 @@ async fn game_select_project_dir(
             if let Ok(cfg_dir) = app_config_dir_path(&app) {
                 save_last_dir(&cfg_dir, dir);
             }
+            gateway.update_context(AgentGatewayContextPatch {
+                game_dir: Some(dir.clone()),
+                ..Default::default()
+            });
         }
     }
     Ok(picked)
@@ -316,10 +377,10 @@ async fn game_select_project_dir(
 #[tauri::command]
 fn game_get_last_project_dir(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
 ) -> Option<String> {
     let cfg_dir = app_config_dir_path(&app).ok()?;
-    let dir = get_last_project_dir_in_dir(&cfg_dir, auth.inner())?;
+    let dir = get_last_project_dir_in_dir(&cfg_dir, auth.inner().as_ref())?;
     let _ = allow_project_scope(&app, Path::new(&dir));
     Some(dir)
 }
@@ -327,28 +388,29 @@ fn game_get_last_project_dir(
 #[tauri::command]
 fn game_get_recent_projects(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
 ) -> Vec<RecentProjectEntry> {
     let Ok(cfg_dir) = app_config_dir_path(&app) else {
         return Vec::new();
     };
-    get_recent_projects_in_dir(&cfg_dir, auth.inner())
+    get_recent_projects_in_dir(&cfg_dir, auth.inner().as_ref())
 }
 
 #[tauri::command]
 fn game_remove_recent_project(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
 ) -> Result<Vec<RecentProjectEntry>, String> {
     let cfg_dir = app_config_dir_path(&app)?;
-    remove_recent_project_in_dir(&cfg_dir, auth.inner(), &dir_path)
+    remove_recent_project_in_dir(&cfg_dir, auth.inner().as_ref(), &dir_path)
 }
 
 #[tauri::command]
 fn game_read_project(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    gateway: State<'_, StudioAgentGateway>,
     dir_path: String,
 ) -> Result<Option<String>, String> {
     let dir = auth.ensure(&dir_path)?;
@@ -359,13 +421,18 @@ fn game_read_project(
     if let Ok(cfg_dir) = app_config_dir_path(&app) {
         save_last_dir(&cfg_dir, &dir_path);
     }
+    gateway.update_context(AgentGatewayContextPatch {
+        game_dir: Some(dir_path.clone()),
+        ..Default::default()
+    });
     read_project_from_dir(&dir)
 }
 
 #[tauri::command]
 fn game_write_project(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    gateway: State<'_, StudioAgentGateway>,
     dir_path: String,
     json_string: String,
 ) -> Result<String, String> {
@@ -378,13 +445,17 @@ fn game_write_project(
     if let Ok(cfg_dir) = app_config_dir_path(&app) {
         record_recent_project_with_name(&cfg_dir, &dir_path, parsed_name.as_deref());
     }
+    gateway.update_context(AgentGatewayContextPatch {
+        game_dir: Some(dir_path),
+        ..Default::default()
+    });
     Ok(file.to_string_lossy().to_string())
 }
 
 #[tauri::command]
 fn game_save_asset(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     filename: String,
     base64_data: String,
@@ -401,7 +472,7 @@ fn game_save_asset(
 #[tauri::command]
 fn game_resolve_asset_path(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     asset_path: String,
 ) -> Result<Option<String>, String> {
@@ -415,7 +486,7 @@ fn game_resolve_asset_path(
 
 #[tauri::command]
 fn game_export_files(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     files_map: HashMap<String, String>,
 ) -> Result<ExportResult, String> {
@@ -425,7 +496,7 @@ fn game_export_files(
 
 #[tauri::command]
 fn game_save_snapshot(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     label: String,
     json_string: String,
@@ -436,7 +507,7 @@ fn game_save_snapshot(
 
 #[tauri::command]
 fn game_list_snapshots(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
 ) -> Result<Vec<SnapshotEntry>, String> {
     let dir = auth.ensure(&dir_path)?;
@@ -445,7 +516,7 @@ fn game_list_snapshots(
 
 #[tauri::command]
 fn game_read_snapshot(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     file_name: String,
 ) -> Result<String, String> {
@@ -490,7 +561,7 @@ async fn game_pick_markdown_files(app: AppHandle) -> Result<Vec<ImportedMarkdown
 #[tauri::command]
 async fn game_pick_engine_table_file(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     project_dir: Option<String>,
 ) -> Result<Option<PickedEngineTableFile>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -527,7 +598,7 @@ async fn game_pick_engine_table_file(
 
 #[tauri::command]
 fn game_read_engine_table_file(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     project_dir: Option<String>,
     binding_path: String,
 ) -> Result<String, String> {
@@ -538,7 +609,7 @@ fn game_read_engine_table_file(
 
 #[tauri::command]
 fn game_write_engine_table_file(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     project_dir: Option<String>,
     binding_path: String,
     content: String,
@@ -564,7 +635,7 @@ fn game_save_custom_templates(app: AppHandle, json_string: String) -> Result<(),
 
 #[tauri::command]
 fn game_init_agent_bridge(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     state_json: String,
     protocol_md: String,
@@ -574,7 +645,7 @@ fn game_init_agent_bridge(
 
 #[tauri::command]
 fn game_write_agent_bridge_state(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     state_json: String,
 ) -> Result<(), String> {
@@ -583,7 +654,7 @@ fn game_write_agent_bridge_state(
 
 #[tauri::command]
 fn game_poll_agent_bridge_inbox(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
 ) -> Result<Vec<AgentBridgeCommand>, String> {
     poll_agent_bridge_inbox_dir(&auth.ensure(&dir_path)?)
@@ -591,7 +662,7 @@ fn game_poll_agent_bridge_inbox(
 
 #[tauri::command]
 fn game_complete_agent_bridge_command(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
     file_name: String,
     result_json: String,
@@ -604,7 +675,8 @@ fn game_complete_agent_bridge_command(
 #[tauri::command]
 async fn doc_select_root_dir(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    gateway: State<'_, StudioAgentGateway>,
 ) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog()
@@ -626,6 +698,10 @@ async fn doc_select_root_dir(
             if let Ok(cfg_dir) = app_config_dir_path(&app) {
                 let _ = record_doc_root(&cfg_dir, &normalized);
             }
+            gateway.update_context(AgentGatewayContextPatch {
+                doc_dir: Some(normalized.clone()),
+                ..Default::default()
+            });
         }
         return Ok(Some(normalized));
     }
@@ -633,19 +709,22 @@ async fn doc_select_root_dir(
 }
 
 #[tauri::command]
-fn doc_get_last_root_dir(app: AppHandle, auth: State<'_, AuthorizedDirs>) -> Option<String> {
+fn doc_get_last_root_dir(app: AppHandle, auth: State<'_, Arc<AuthorizedDirs>>) -> Option<String> {
     let cfg_dir = app_config_dir_path(&app).ok()?;
-    let dir = get_last_doc_root(&cfg_dir, auth.inner())?;
+    let dir = get_last_doc_root(&cfg_dir, auth.inner().as_ref())?;
     let _ = allow_project_scope(&app, Path::new(&dir));
     Some(dir)
 }
 
 #[tauri::command]
-fn doc_get_recent_roots(app: AppHandle, auth: State<'_, AuthorizedDirs>) -> Vec<DocRootEntry> {
+fn doc_get_recent_roots(
+    app: AppHandle,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+) -> Vec<DocRootEntry> {
     let Ok(cfg_dir) = app_config_dir_path(&app) else {
         return Vec::new();
     };
-    let entries = get_recent_doc_roots(&cfg_dir, auth.inner());
+    let entries = get_recent_doc_roots(&cfg_dir, auth.inner().as_ref());
     for entry in &entries {
         let _ = allow_project_scope(&app, Path::new(&entry.path));
     }
@@ -655,27 +734,33 @@ fn doc_get_recent_roots(app: AppHandle, auth: State<'_, AuthorizedDirs>) -> Vec<
 #[tauri::command]
 fn doc_remove_recent_root(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     dir_path: String,
 ) -> Result<Vec<DocRootEntry>, String> {
     let cfg_dir = app_config_dir_path(&app)?;
-    remove_recent_doc_root(&cfg_dir, auth.inner(), &dir_path)
+    remove_recent_doc_root(&cfg_dir, auth.inner().as_ref(), &dir_path)
 }
 
 #[tauri::command]
 fn doc_list_tree(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    gateway: State<'_, StudioAgentGateway>,
     root_dir: String,
 ) -> Result<Vec<DocTreeNode>, String> {
     let root = auth.ensure(&root_dir)?;
     allow_project_scope(&app, &root)?;
+    let normalized = normalize_root_display_path(&root_dir);
+    gateway.update_context(AgentGatewayContextPatch {
+        doc_dir: Some(normalized),
+        ..Default::default()
+    });
     list_doc_tree(&root)
 }
 
 #[tauri::command]
 fn doc_read_file(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     rel_path: String,
 ) -> Result<DocFileContent, String> {
@@ -685,7 +770,7 @@ fn doc_read_file(
 
 #[tauri::command]
 fn doc_save_file(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     rel_path: String,
     content: String,
@@ -697,7 +782,7 @@ fn doc_save_file(
 
 #[tauri::command]
 fn doc_create_file(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     rel_path: String,
     initial_content: String,
@@ -708,7 +793,7 @@ fn doc_create_file(
 
 #[tauri::command]
 fn doc_rename_file(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     old_rel_path: String,
     new_rel_path: String,
@@ -719,7 +804,7 @@ fn doc_rename_file(
 
 #[tauri::command]
 fn doc_delete_file(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     rel_path: String,
 ) -> Result<(), String> {
@@ -730,7 +815,7 @@ fn doc_delete_file(
 #[tauri::command]
 fn doc_save_asset(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     filename: String,
     base64_data: String,
@@ -744,8 +829,9 @@ fn doc_save_asset(
 #[tauri::command]
 fn doc_watch_dir(
     app: AppHandle,
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     watcher_state: State<'_, DocWatcherState>,
+    gateway: State<'_, StudioAgentGateway>,
     root_dir: String,
 ) -> Result<(), String> {
     let root = auth.ensure(&root_dir)?;
@@ -754,6 +840,10 @@ fn doc_watch_dir(
     if let Ok(cfg_dir) = app_config_dir_path(&app) {
         let _ = record_doc_root(&cfg_dir, &normalized);
     }
+    gateway.update_context(AgentGatewayContextPatch {
+        doc_dir: Some(normalized.clone()),
+        ..Default::default()
+    });
     watcher_state.watch(app, root, normalized)
 }
 
@@ -764,7 +854,7 @@ fn doc_unwatch_dir(watcher_state: State<'_, DocWatcherState>) -> Result<(), Stri
 
 #[tauri::command]
 async fn doc_git_status(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
 ) -> Result<DocGitStatus, String> {
     let root = auth.ensure(&root_dir)?;
@@ -775,7 +865,7 @@ async fn doc_git_status(
 
 #[tauri::command]
 async fn doc_git_log(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     rel_path: Option<String>,
     limit: Option<usize>,
@@ -789,7 +879,7 @@ async fn doc_git_log(
 
 #[tauri::command]
 async fn doc_git_commit(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     message: String,
 ) -> Result<String, String> {
@@ -801,7 +891,7 @@ async fn doc_git_commit(
 
 #[tauri::command]
 async fn doc_git_restore_file(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     root_dir: String,
     commit_hash: String,
     rel_path: String,
@@ -814,7 +904,7 @@ async fn doc_git_restore_file(
 
 #[tauri::command]
 async fn doc_typst_compile(
-    auth: State<'_, AuthorizedDirs>,
+    auth: State<'_, Arc<AuthorizedDirs>>,
     typst_cache: State<'_, TypstCache>,
     root_dir: String,
     rel_path: String,
@@ -846,7 +936,7 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(runtime_state)
         .manage(tray_state)
-        .manage(AuthorizedDirs::default())
+        .manage(Arc::new(AuthorizedDirs::default()))
         .manage(DocWatcherState::default())
         .manage(TypstCache::default())
         .setup(|app| {
@@ -888,18 +978,62 @@ pub fn run() {
                 }
             }
 
-            // 本机 Agent HTTP 网关：监听 127.0.0.1 随机端口，端口绑定失败仅记录日志。
+            // 本机 Agent HTTP 网关（小说工作台桥接）：监听 127.0.0.1 随机端口，端口绑定失败仅记录日志。
             app.manage(novel_engine::agent_http::AgentHttpState::default());
             novel_engine::agent_http::start(app.handle().clone());
 
-            let initial_close_to_tray = if let Ok(cfg_dir) = app_config_dir_path(app.handle()) {
-                let auth_state = app.state::<AuthorizedDirs>();
-                restore_authorized_paths_from_settings(&cfg_dir, auth_state.inner());
-                restore_authorized_doc_roots(&cfg_dir, auth_state.inner());
-                load_studio_settings_from_dir(&cfg_dir).close_to_tray
+            let auth_arc = Arc::clone(app.state::<Arc<AuthorizedDirs>>().inner());
+            let (
+                initial_close_to_tray,
+                initial_workspace,
+                initial_game_dir,
+                initial_doc_dir,
+                studio_gateway,
+            ) = if let Ok(cfg_dir) = app_config_dir_path(app.handle()) {
+                restore_authorized_paths_from_settings(&cfg_dir, auth_arc.as_ref());
+                restore_authorized_doc_roots(&cfg_dir, auth_arc.as_ref());
+                let shell_settings = load_studio_settings_from_dir(&cfg_dir);
+                let last_game_dir = get_last_project_dir_in_dir(&cfg_dir, auth_arc.as_ref());
+                let last_doc_dir = get_last_doc_root(&cfg_dir, auth_arc.as_ref());
+                let gw = match StudioAgentGateway::start(cfg_dir.clone(), Arc::clone(&auth_arc)) {
+                    Ok(gw) => gw,
+                    Err(err) => {
+                        log::error!(
+                            "studio agent gateway 启动失败，已降级为未运行占位态：{err}"
+                        );
+                        StudioAgentGateway::disabled(Arc::clone(&auth_arc))
+                    }
+                };
+                (
+                    shell_settings.close_to_tray,
+                    shell_settings.default_workspace,
+                    last_game_dir,
+                    last_doc_dir,
+                    gw,
+                )
             } else {
-                true
+                (
+                    true,
+                    WorkspaceId::Game,
+                    None,
+                    None,
+                    StudioAgentGateway::disabled(Arc::clone(&auth_arc)),
+                )
             };
+
+            let novel_port = read_novel_http_port(
+                app.handle(),
+                app.state::<novel_engine::agent_http::AgentHttpState>(),
+            );
+            studio_gateway.set_novel_agent_port(novel_port);
+            studio_gateway.update_context(AgentGatewayContextPatch {
+                active_workspace: Some(initial_workspace),
+                game_dir: initial_game_dir,
+                doc_dir: initial_doc_dir,
+                novel_dir: None,
+                writes_enabled: None,
+            });
+            app.manage(studio_gateway);
 
             let state = app.state::<TrayRuntimeState>();
             state
@@ -972,14 +1106,29 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "tray_ws_game" => {
                         show_main_window(app);
+                        app.state::<StudioAgentGateway>()
+                            .update_context(AgentGatewayContextPatch {
+                                active_workspace: Some(WorkspaceId::Game),
+                                ..Default::default()
+                            });
                         let _ = app.emit("studio-switch-workspace", "game");
                     }
                     "tray_ws_doc" => {
                         show_main_window(app);
+                        app.state::<StudioAgentGateway>()
+                            .update_context(AgentGatewayContextPatch {
+                                active_workspace: Some(WorkspaceId::Doc),
+                                ..Default::default()
+                            });
                         let _ = app.emit("studio-switch-workspace", "doc");
                     }
                     "tray_ws_novel" => {
                         show_main_window(app);
+                        app.state::<StudioAgentGateway>()
+                            .update_context(AgentGatewayContextPatch {
+                                active_workspace: Some(WorkspaceId::Novel),
+                                ..Default::default()
+                            });
                         let _ = app.emit("studio-switch-workspace", "novel");
                     }
                     "tray_show" => show_main_window(app),
@@ -1028,8 +1177,11 @@ pub fn run() {
             core_get_close_to_tray,
             core_set_close_to_tray,
             core_open_in_explorer,
+            core_agent_gateway_info,
+            core_agent_gateway_sync,
             core_load_ai_settings,
             core_save_ai_settings,
+            core_sync_ai_settings_to_all,
             core_ai_list_models,
             core_ai_chat_completion,
             core_ai_chat_stream,
