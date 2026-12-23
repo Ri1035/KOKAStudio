@@ -24,6 +24,7 @@ import { ArrowUpRight, Clock, Focus, Image as ImageIcon, ImageDown, LayoutGrid, 
 
 import type { EdgeStyle } from '@/lib/edge-style'
 import { useSettings } from '@/lib/settings'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { useDevice } from '@/lib/use-device'
 import { saveBlobToDisk } from '@/lib/image-service'
 import { newCharacterData, newCountryData, newEventData } from '@/lib/entity-defaults'
@@ -169,6 +170,7 @@ export function RelationGraph({
   useEffect(() => {
     if (!edgePanel) return
     const onKey = (event: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') setEdgePanel(null)
     }
     window.addEventListener('keydown', onKey)
@@ -1160,7 +1162,7 @@ export function RelationGraph({
             >
               {dragGhost.label}
             </div>,
-            document.body,
+            document.getElementById('overlay-root') ?? document.body,
           )
         : null}
 

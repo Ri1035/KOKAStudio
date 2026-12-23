@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom'
 import { ArrowLeft, Search } from 'lucide-react'
 import { db } from '@/lib/db'
 import { isCodexEntry } from '@/lib/entry-kinds'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import {
   ICON_BTN,
   LOADING_TEXT,
@@ -143,6 +144,7 @@ export function MapAnchorPicker({
   useEffect(() => {
     if (!open) return
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') {
         event.preventDefault()
         close()
@@ -180,6 +182,7 @@ export function MapAnchorPicker({
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') close()
     }
     window.addEventListener('keydown', onKey)

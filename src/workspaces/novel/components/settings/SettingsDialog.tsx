@@ -48,7 +48,7 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100vh-4rem)] max-w-lg flex-col overflow-hidden p-0 max-md:max-w-[calc(100%-2rem)]" showCloseButton={false}>
+      <DialogContent className="flex max-h-[calc(100vh-4rem)] max-w-xl sm:max-w-xl flex-col overflow-hidden p-0 max-md:max-w-[calc(100%-2rem)]" showCloseButton={false}>
         <DialogHeader className="flex shrink-0 flex-row items-center gap-3 px-6 pt-6 pb-2">
           <DialogTitle>设置</DialogTitle>
         </DialogHeader>

@@ -24,6 +24,7 @@ import {
   ROUND_ITEM,
 } from '@/lib/ui-tokens'
 import { MAP_LAYER_LABELS, type MapLayerKind, type MapLayerState } from '../types'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { MAP_VIEW_ICONS } from './map-view-icons'
 import { MapLegend } from './MapLegend'
 
@@ -58,6 +59,7 @@ export function MapControlBar({
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') setOpen(false)
     }
     window.addEventListener('keydown', onKey)

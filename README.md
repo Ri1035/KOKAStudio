@@ -2,8 +2,8 @@
 
 **游戏节点构建 · Markdown/Typst 批注协作 · 轻小说创作 三合一本地优先桌面工作台**
 
-> 当前版本：**`v1.5` 正式版**（性能与 UX 优先，`opt-level = 3` 全量优化构建）
-> 本地发布产物：NSIS 简体中文安装包 **`10.91 MiB`**（`release/KOKAStudio_v1.5_x64-setup.exe`） · 独立主程序 **`29.12 MiB`**（`release/KOKAStudio_v1.5.exe`）
+> 当前版本：**`v1.8` 正式版**（三工作台原型交互深度还原完成 · 性能与 UX 优先，`opt-level = 3` 全量优化构建）
+> 本地发布产物：NSIS 简体中文安装包 **`10.91 MiB`**（`release/KOKAStudio_v1.8_x64-setup.exe`） · 独立主程序 **`29.13 MiB`**（`release/KOKAStudio_v1.8.exe`）
 > 托管仓库：`https://github.com/Ri1035/KOKAStudio`
 
 ---
@@ -20,14 +20,17 @@
 
 ---
 
-## 2. 版本演进一览（`v1.0` → `v1.5`）
+## 2. 版本演进一览（`v1.0` → `v1.8`）
 
 - **`v1.0`**：搭建 7 Crate Rust Workspace、左上角主图标切换弹层、系统托盘 + 4 秒退出落盘屏障、`ThemeRegistry` 可替换 UI 主题引擎，1:1 迁入「游戏构建」工作台。
 - **`v1.1`**：0 行 GPL 洁净室重构并上线「文档批注」工作台（`crates/doc-engine` + `notify` 实时监听 + `mtime` 冲突保护 + 原生 Git/Typst + SVG 五色连线），确立性能与 UX 优先原则（`opt-level = 3`）。
 - **`v1.2`**：完整迁入「小说创作」工作台（775 前端文件 + 16 Rust 模块 + `.ws-novel` 零泄露样式隔离 + 完整保留可变衬线字体），三工作台底座全打通。
 - **`v1.3`**：统一 AI 配置中心（三页共用 + 系统钥匙串同步）、文档批注内置流式 AI 审稿助手、以及防跨域/防 DNS 重绑定的本机 `127.0.0.1` 外部 Agent HTTP 网关（`studio-agent.json`）。
 - **`v1.4`**：Rust SQLite FTS5 + 中文子串双路高速索引、同 IP 项目包（`koka-workspace.json`）管理、「游戏构建」`@novel:*` 只读引用胶囊点击跳页与「文档批注」一键跨页挂载审稿。
-- **`v1.5`**：桌面端 Ed25519 离线买断授权四态闭环（本机脱敏设备指纹、离线证书即时结构预检与验签、激活码在线换证、本地优先不锁文件承诺）+ 独立轻量 Rust Axum 激活后端（`server/license-server/`）+ `opt-level = 3` 正式桌面安装包交付。
+- **`v1.5`**：桌面端 Ed25519 离线买断授权四态闭环（本机脱敏设备指纹、离线证书即时结构预检与验签、激活码在线换证、本地优先不锁文件承诺）+ 独立轻量 Rust Axum 激活后端（`server/license-server/`）。
+- **`v1.6`**：根治全局 `body.select-none` 选字阻断、建立三工作台统一退出落盘屏障（`quitBarrier`）与启动防拉回竞态保护，打通「游戏构建」全容器 `--koka-*` 语义主题穿透与右键菜单防裁切。
+- **`v1.7`**：对照 `KOKA-MKEditor v6.8` 深度还原「文档批注」核心体验——根治带 YAML Frontmatter 文档打字光标回跳首行 Bug、修复下划线与截图粘贴、新增拖图落盘/制表符粘贴转表/表内工具条/编辑态右键插批注、2 秒无感自动保存、`Ctrl+E` 丝滑互切、三态连线（默认当前）、三档分块视图、悬浮恢复胶囊与独立字数统计浮窗。
+- **`v1.8`**：根治「小说创作」宽弹窗压窄至 384px Bug（`SettingsDialog` 恢复舒展 `576×748`）、为 20+ 处全局键盘/粘贴/拖拽/滚轮监听补齐后台隔离守卫、收口 `RelationGraph` Portal 至 `#overlay-root` 并无损保护 `body.overflow`，完成全链路实机终检与 `opt-level = 3` 正式安装包交付。
 
 ---
 
@@ -80,7 +83,7 @@ flowchart TB
 # 安装前端依赖
 npm install
 
-# 前端类型检查、全量单测（132 文件 / 994 用例）与生产构建
+# 前端类型检查、全量单测（135 文件 / 1,010 用例）与生产构建
 npm run typecheck
 npm test
 npm run build
@@ -117,8 +120,9 @@ cargo build --release
 - **图标资产**：主图标 [`assets/icons/koka-studio.svg`](assets/icons/koka-studio.svg)、游戏构建 [`assets/icons/game-canvas.svg`](assets/icons/game-canvas.svg)、文档批注 [`assets/icons/mkeditor-doc.svg`](assets/icons/mkeditor-doc.svg)、小说创作 [`assets/icons/woc-novel.svg`](assets/icons/woc-novel.svg)。
 - **工程文档**：
   - [AGENTS.md](AGENTS.md) — 源仓库只读保护、性能与 UX 优先、洁净室合规与两段版本号规范
-  - [CHANGELOG.md](CHANGELOG.md) — `v1.0` → `v1.5` 完整版本更新日志
+  - [CHANGELOG.md](CHANGELOG.md) — `v1.0` → `v1.8` 完整版本更新日志
   - [docs/WORKLOG.md](docs/WORKLOG.md) — 各版本实施基线、自验证数据与打包体积台账
+  - [docs/UX-PARITY-AUDIT.md](docs/UX-PARITY-AUDIT.md) — 三工作台原型交互体检与 `v1.6` → `v1.8` 整改闭环台账
   - [docs/ROADMAP.md](docs/ROADMAP.md) — 分阶段路线图与上下文分层手册
   - [docs/MERGE-MASTER-PLAN.md](docs/MERGE-MASTER-PLAN.md) — 总体合并与 Rust 重构技术方案
   - [docs/WORKSPACE-LAYOUT.md](docs/WORKSPACE-LAYOUT.md) — 目录映射与模块职责总表

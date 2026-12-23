@@ -2,6 +2,26 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.8 (2026-12-24)
+
+### 修复与体验优化（「小说创作 · `WOC-Studio-Ri`」弹窗尺寸、作用域与后台事件彻底隔离）
+- **根治桌面宽弹窗压窄 Bug（[dialog.tsx](src/workspaces/novel/components/ui/dialog.tsx)、[SettingsDialog.tsx](src/workspaces/novel/components/settings/SettingsDialog.tsx)）**：
+  - 移除 `DialogContent` 基础样式中覆盖无前缀 `max-w-*` 的 `sm:max-w-sm`，改用无前缀响应式安全上限 `max-w-[min(calc(100%-2rem),24rem)]`，并为 `SettingsDialog` 显式配置桌面端舒适宽度 `sm:max-w-xl`（实机实测弹窗尺寸由 `384 × 748` 恢复为 `576 × 748`，五页签彻底舒展不拥挤）。
+- **彻底隔离小说工作台 20+ 处后台全局监听与 capture 截胡事件**：
+  - 为 `useImagePasteDrop.ts`（capture 阶段 `paste`/`dragover`/`dragleave`/`drop`）、`FindReplaceBar.tsx`、`OutlinePanel.tsx`、`CoverFlow.tsx`（capture 阶段 `wheel`）、`use-dismissable-layer.ts`、`use-menu-keyboard.ts`、`BlockTypeMenu.tsx`、`LinkPopover.tsx`、`ToolbarMenu.tsx`、`useEditorBubbleMenu.ts`、`ExportCenter.tsx`、`FullscreenViewer.tsx`、`list-dnd.tsx`、`MobileActionSheet.tsx`、`TemplateComposer.tsx`、`AnimationBlock.tsx`、`CategoryDialog.tsx`、`MapAnchorPicker.tsx`、`MapControlBar.tsx`、`MapDetailDialog.tsx`、`MapView.tsx`、`RelationGraph.tsx`、`TrashView.tsx`、`VaultOverlay.tsx`、`useMobileSelectionEvents.ts` 及 `plugins/agent/components/ui/primitives.tsx` 全面接入 `isNovelInteractionActive()` 守卫，确保小说工作台保活隐藏时绝不抢走游戏构建或文档批注的剪贴板粘贴、滚轮、查找、方向键与 `Escape`。
+- **Portal 作用域收敛与 `body.overflow` 保护性还原**：
+  - 修复 [RelationGraph.tsx](src/workspaces/novel/features/relations/components/RelationGraph.tsx) 拖拽残影直接 `createPortal(..., document.body)` 脱离 `.ws-novel` 的问题，统一收口至 `#overlay-root`。
+  - 修复 [FullscreenViewer.tsx](src/workspaces/novel/components/shared/FullscreenViewer.tsx) 与 [ImageCropper.tsx](src/workspaces/novel/components/shared/ImageCropper.tsx) 关闭时强制写死 `document.body.style.overflow = ''` 的副作用，改为保存并在卸载/关闭时精准还原 `previousOverflow`。
+  - 为 [AppShell.tsx](src/workspaces/novel/components/layout/AppShell.tsx) 主内容区 `<main>` 显式补充 `select-text`，保障三工作台正文与资料区全员顺畅选字。
+- **性能优先正式桌面安装包构建（`opt-level = 3`）**：
+  - 完成 `v1.8` 全量正式发行构建：Windows NSIS 简体中文安装包 **`10.91 MiB`**（`11,444,489` 字节，`release/KOKAStudio_v1.8_x64-setup.exe`），独立主程序 **`29.13 MiB`**（`30,541,824` 字节，`release/KOKAStudio_v1.8.exe`）。
+
+### 测试与验证
+- 前端 Vitest 提升至 **135 文件 / 1,010 项单测全绿**（新增 [v18StudioIsolation.test.tsx](tests/novel/v18StudioIsolation.test.tsx) 6 项隔离回归单测）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust 桌面端 `cargo test --workspace` **133 / 133 项单测全绿**，独立激活后端 `server/license-server` **5 / 5 项集成测试全绿**；桌面端与服务端两处 `cargo clippy --all-targets -- -D warnings` 均 **0 警告**。
+- `node scripts/verify-clean.mjs` 合规校验通过；三个只读源仓库（`game-canvas`、`KOKA-MKEditor`、`WOC-Studio-Ri`）核验均 **0 改动**。
+- `ego-browser` 三工作台全链路实机终检全通过：小说设置弹窗实测 `576 × 748` 且严格位于 `.ws-novel #overlay-root`、三工作台正文 `userSelect` 均正常可选、切离小说页后 `Ctrl+K`/`Ctrl+F` 后台 `novelOverlayChildren: 0`（零串键）、文档 `Ctrl+E` 互切与暖岩/暗黑主题切换全程 `runtimeErrors: []`。
+
 ## v1.7 (2026-12-24)
 
 ### 新增与原型还原（「文档批注 · `KOKA-MKEditor`」深度交互对齐）

@@ -37,6 +37,7 @@ import { toast } from 'sonner'
 import { parseAnnotations } from '../annotations'
 import type { MapEntity } from '../services'
 import { isImeComposing } from '@/lib/ime'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 interface MapDetailDialogProps {
   map: MapEntity
@@ -103,6 +104,7 @@ export function MapDetailDialog({
   // Esc 关闭（重命名中先退重命名）
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key !== 'Escape' || busy || deleting) return
       if (renaming) {
         setRenaming(false)

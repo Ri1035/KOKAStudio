@@ -19,6 +19,7 @@ import { useTrash } from "../hooks/useTrash"
 import * as trashService from "../services"
 import type { TrashItem, TrashItemType } from "../types"
 import { notifyDataUpdated } from '@/lib/data-events'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { useSettings } from '@/lib/settings'
 import { FilterSelect } from '@/components/shared/FilterSelect'
 import { TRASH_RETENTION_OPTIONS, purgeExpiredTrash } from "../retention"
@@ -150,6 +151,7 @@ export function TrashView({ onClose }: TrashViewProps) {
    */
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key !== 'Escape') return
       if (document.querySelector('[role="alertdialog"], [role="dialog"]:not([data-trash-overlay])') !== null) return
       handleClose()

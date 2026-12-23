@@ -4,6 +4,7 @@ import { useEffect, useCallback, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { resolveImageUrl } from '@/lib/image-service'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 interface FullscreenViewerProps {
   images: string[]
@@ -47,6 +48,7 @@ export function FullscreenViewer({ images, initialIndex, onClose }: FullscreenVi
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (e.key === 'Escape') handleClose()
       if (e.key === 'ArrowLeft') goPrev()
       if (e.key === 'ArrowRight') goNext()
@@ -86,9 +88,10 @@ export function FullscreenViewer({ images, initialIndex, onClose }: FullscreenVi
   }, [])
 
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
-      document.body.style.overflow = ''
+      document.body.style.overflow = previousOverflow
     }
   }, [])
 

@@ -57,6 +57,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical } from 'lucide-react'
 import { OverlayIconButton } from './OverlayIconButton'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import {
   centerOfRect,
   pointInsideRect,
@@ -276,12 +277,14 @@ export function SortableList({
       setMergeTargetId(hoverId)
     }
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key !== 'Alt' || altRef.current) return
       altRef.current = true
       clearDwell()
       arm()
     }
     const onKeyUp = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key !== 'Alt') return
       altRef.current = false
       // 松掉 Alt 就退回「驻留」模式：先收掉，压着不放它会自己再亮起来

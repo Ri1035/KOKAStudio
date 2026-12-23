@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import { safeHref } from '@/lib/safe-href'
 import { BTN_PRIMARY, BTN_QUIET, INPUT_LINE, PANEL } from '@/lib/ui-tokens'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 interface LinkPopoverProps {
   editor: Editor
@@ -33,9 +34,11 @@ export function LinkPopover({ editor, anchor, onClose }: LinkPopoverProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (e.key === 'Escape') onClose()
     }
     const onDown = (e: MouseEvent) => {
+      if (!isNovelInteractionActive()) return
       if (!(e.target instanceof Node)) return
       if (boxRef.current?.contains(e.target) || anchor?.contains(e.target)) return
       onClose()

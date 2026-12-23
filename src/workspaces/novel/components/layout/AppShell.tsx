@@ -190,7 +190,7 @@ function AppShellChrome({ settings, children }: { settings: ReturnType<typeof us
           chrome 三块共用同一个底色、彼此之间不画线；**不额外加内外边距**，内容仍然贴到原来的位置。
           圆角取中档 6px（8px 在整窗尺寸上偏软，看着像被「包」住了）。
         */}
-        <main className="min-w-0 flex-1 overflow-x-auto main-scroll bg-paper md:rounded-control md:border md:border-line">
+        <main className="min-w-0 flex-1 overflow-x-auto main-scroll bg-paper select-text md:rounded-control md:border md:border-line">
           {children}
           <MobileTextSelectionBar />
         </main>

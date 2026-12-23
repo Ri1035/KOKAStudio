@@ -11,6 +11,7 @@
  * - `prefers-reduced-motion` 下关闭透视与缩放，退化成普通横排
  */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 /**
  * 是否在画廊（Cover Flow）里。
@@ -186,6 +187,7 @@ export function CoverFlow({
     }
 
     const onWheel = (event: WheelEvent): void => {
+      if (!isNovelInteractionActive()) return
       const target = event.target
       if (!(target instanceof Node) || !scroller.contains(target)) return
       // 触控板横滑交给浏览器原生 snap；Ctrl + 滚轮是缩放 / 捏合

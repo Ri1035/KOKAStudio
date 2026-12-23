@@ -778,6 +778,7 @@ export function MapView() {
   useEffect(() => {
     if (!draft) return
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') setDraft(null)
     }
     window.addEventListener('keydown', onKeyDown)

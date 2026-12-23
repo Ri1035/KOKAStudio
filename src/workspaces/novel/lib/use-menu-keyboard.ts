@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, type RefObject } from 'react'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 /** 菜单项的选择器：只有 `role="menuitem"` 才算（分隔线 / 分组标题自然被跳过） */
 export const MENU_ITEM_SELECTOR = '[role="menuitem"]'
@@ -69,6 +70,7 @@ export function useMenuKeyboard(
     if (first && !container.querySelector('input, textarea')) first.focus()
 
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       const index = currentIndex()
       switch (event.key) {
         case 'ArrowDown':

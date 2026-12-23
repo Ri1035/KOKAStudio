@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { createPortal } from 'react-dom'
 import { ArrowLeft, Archive, BookText, FileText, Globe2, Image as ImageIcon, Milestone, Share2 } from 'lucide-react'
 import { ICON_BTN, PAGE_TITLE } from '@/lib/ui-tokens'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { PosterPanel } from './PosterPanel'
 import { SitePanel } from './SitePanel'
 import { DocumentPanel } from './DocumentPanel'
@@ -59,6 +60,7 @@ export function ExportCenter({ onClose, initialTab = 'poster', initialSubject, n
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKey)

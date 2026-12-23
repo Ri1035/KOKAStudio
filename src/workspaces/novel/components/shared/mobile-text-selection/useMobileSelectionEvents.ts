@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/core'
 import { SEL_NOISE_GATE } from './constants'
 import { isEditable, isCollapsed, resolveEditable } from './geometry'
 import { safeGetEditorDom } from './clipboard'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import type { MobileSelectionCtx } from './useMobileSelectionState'
 
 /**
@@ -31,6 +32,7 @@ export function useMobileSelectionEvents(
   useEffect(() => {
     if (!isMobile) return
     const handler = () => {
+      if (!isNovelInteractionActive()) return
       setTimeout(() => {
         if (selectionConsumeLockRef.current) return
         if (focusLockRef.current) return
@@ -49,6 +51,7 @@ export function useMobileSelectionEvents(
   useEffect(() => {
     if (!isMobile) return
     const handler = (e: FocusEvent) => {
+      if (!isNovelInteractionActive()) return
       if (modeRef.current === 'action-sheet') return
       const target = e.target as HTMLElement
       if (!isEditable(target)) return
@@ -64,6 +67,7 @@ export function useMobileSelectionEvents(
   useEffect(() => {
     if (!isMobile) return
     const handler = () => {
+      if (!isNovelInteractionActive()) return
       if (selectionConsumeLockRef.current) return
       // Noise gate
       const now = performance.now()
@@ -90,6 +94,7 @@ export function useMobileSelectionEvents(
   useEffect(() => {
     if (!isMobile) return
     const handler = (e: MouseEvent) => {
+      if (!isNovelInteractionActive()) return
       if (modeRef.current === 'action-sheet') return
       const target = e.target as HTMLElement
       if (!isEditable(target)) return
@@ -128,6 +133,7 @@ export function useMobileSelectionEvents(
   useEffect(() => {
     if (!mounted) return
     const handler = (e: PointerEvent) => {
+      if (!isNovelInteractionActive()) return
       if (modeRef.current === 'action-sheet') return
       if (modeRef.current === 'idle') return
       if (barRef.current && !barRef.current.contains(e.target as Node)) {

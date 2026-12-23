@@ -53,3 +53,13 @@
 4. **文档日志同步**：实时更新 `CHANGELOG.md`、`docs/WORKLOG.md`（收官 `v1.8` 同步 `README.md`）。
 5. **合规与源仓只读校验**：`npm run verify:clean` 通过，三个源仓库保持 0 改动。
 6. **Git 提交与推送**：打两段式版本标签并推送至 `https://github.com/Ri1035/KOKAStudio`。
+
+---
+
+## 三、整改关闭与实机验收闭环台账
+
+| 阶段版本 | 已关闭编号 | 实机验收关键实测数据 | 自动化测试数 | 状态 |
+| :---: | :--- | :--- | :--- | :---: |
+| **`v1.6`** | `G-01`、`G-02`(底座+游戏/小说)、`G-03`、`GM-01`、`GM-02`、`GM-03` | `bodyUserSelect: "auto"`、`docProseSelect: "auto"`、`gamec-warm` 穿透至游戏全容器、「画布与项目设置」标题清晰区分 | 前端 133 文件 / 998 用例；Rust 133 用例 | 已发布 (`9fe3388`) |
+| **`v1.7`** | `G-02`(文档接入)、`DOC-01`、`DOC-02`、`DOC-03`、`DOC-04` + 额外捕获 YAML Frontmatter 打字光标跳回首行 P0 Bug | 三态连线循环（默认当前）、三档分块、悬浮胶囊、整宽切换、独立字数浮窗、`Ctrl+E` 互切、Frontmatter 输入不跳光标、插表即唤表内工具条并转文本 | 前端 134 文件 / 1,004 用例；Rust 133 用例 | 已发布 (`75290e9`) |
+| **`v1.8`** | `G-04`、`NV-01`、`NV-02`、`NV-03`、`NV-04` | 小说 `SettingsDialog` 实测由 `384×748` 恢复为 `576×748` 且严格位于 `.ws-novel #overlay-root`；`.ws-novel main` `userSelect: "text"`；小说页 `Ctrl+K` 正常，切回游戏/文档页后隐藏小说 `novelOverlayChildren: 0`（零串键）；全流程 `runtimeErrors: []` | 前端 135 文件 / 1,010 用例；Rust 桌面 133 + 激活后端 5 用例；Clippy 0 警告 | 已验收并完成正式打包 (`10.91 MiB`) |

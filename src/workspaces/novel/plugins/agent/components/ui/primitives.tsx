@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { Dialog as HostDialog, DialogContent } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { AgentLayer, agentOverlayContainer } from '@/plugins/agent/host/plugin-layer'
 import { Icon, type IconName } from './Icon'
 
@@ -314,8 +315,12 @@ export function Menu({
 
   useEffect(() => {
     if (!anchor) return
-    const close = () => onClose()
+    const close = () => {
+      if (!isNovelInteractionActive()) return
+      onClose()
+    }
     const onKey = (event: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') onClose()
     }
     // `mousedown` on the next frame so the opening click does not close it.

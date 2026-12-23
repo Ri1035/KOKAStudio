@@ -16,12 +16,14 @@ import { resolveImageUrl } from '@/lib/image-service'
 import { useMediaDownload } from '@/lib/use-media-download'
 import { uploadAnimation } from '@/lib/video-upload'
 import { ADD_ACTION, ICON_BTN } from '@/lib/ui-tokens'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { ComponentSection } from '../ComponentSection'
 
 /** 桌面看整段动画：深色遮罩里放 `<video controls>`（FullscreenViewer 只收图片） */
 function AnimationLightbox({ src, onClose }: { src: string; onClose: () => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKey)

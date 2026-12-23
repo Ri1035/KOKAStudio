@@ -27,6 +27,7 @@ import { noteTemplates } from '@/lib/templates/note'
 import { createCategory, deleteCategory, updateCategory, useCategories } from '@/lib/categories/store'
 import { renameCategoryEntries } from '@/features/world/services'
 import { notifyDataUpdated } from '@/lib/data-events'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import {
   CATEGORY_ICON_NAMES,
@@ -126,6 +127,7 @@ function CategoryDialogBody({ category, onClose, onCreated, onDeleted }: Omit<Ca
   /** Esc：先收图标选择器，再关弹窗。确认删除的 AlertDialog 开着时交给它自己处理 */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       // 中文输入法里 Esc 是「取消候选」，不能顺手把弹窗也关掉
       if (event.key !== 'Escape' || event.isComposing || busy) return
       if (iconOpen) {
@@ -143,6 +145,7 @@ function CategoryDialogBody({ category, onClose, onCreated, onDeleted }: Omit<Ca
   /** 模态焦点圈：Tab 到底回到第一个，别把焦点漏到遮罩后面的侧栏 */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key !== 'Tab' || panelRef.current === null) return
       if (document.querySelector('[data-slot="alert-dialog-content"]') !== null) return
       const focusables = Array.from(
@@ -169,6 +172,7 @@ function CategoryDialogBody({ category, onClose, onCreated, onDeleted }: Omit<Ca
   useEffect(() => {
     if (!iconOpen) return
     const onPointerDown = (event: PointerEvent): void => {
+      if (!isNovelInteractionActive()) return
       const target = event.target as Node
       if (iconPanelRef.current?.contains(target) === true) return
       if (iconTriggerRef.current?.contains(target) === true) return

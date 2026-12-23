@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
 import { ICON_BTN, PAGE_TITLE, PANEL } from '@/lib/ui-tokens'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 // ── Vault 浮层外壳 ──────────────────────────────────────────────────────
 // 三条硬规则：Portal 到 #overlay-root、极小圆角（PANEL 自带 8px）、无阴影（靠半透明 + 模糊分层）。
@@ -37,6 +38,7 @@ export function VaultOverlay({
   useEffect(() => {
     if (!open) return
     const handler = (event: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') onClose()
     }
     document.addEventListener('keydown', handler)

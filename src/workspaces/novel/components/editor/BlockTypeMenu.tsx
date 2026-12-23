@@ -19,6 +19,7 @@ import {
 import React from 'react'
 import { MENU, ROUND_ITEM } from '@/lib/ui-tokens'
 import { useMenuKeyboard } from '@/lib/use-menu-keyboard'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 interface BlockButton {
   label: string
@@ -56,6 +57,7 @@ export function BlockTypeMenu({ editor, position, onClose, blockPos }: BlockType
   useEffect(() => {
     if (!position) return
     function handleClick(e: MouseEvent) {
+      if (!isNovelInteractionActive()) return
       if (ref.current && !ref.current.contains(e.target as Node)) {
         handleClose()
       }
@@ -72,6 +74,7 @@ export function BlockTypeMenu({ editor, position, onClose, blockPos }: BlockType
   useEffect(() => {
     if (!position) return
     function handleEscape(e: KeyboardEvent) {
+      if (!isNovelInteractionActive()) return
       if (e.key === 'Escape') handleClose()
     }
     document.addEventListener('keydown', handleEscape)

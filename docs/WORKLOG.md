@@ -4,6 +4,23 @@
 
 ---
 
+## 2026-12-24 — `v1.8` 小说创作深度隔离根治、三工作台全链路终检与性能优先正式打包交付
+
+- **核心修复与优化**：
+  - 根治 `DialogContent` 的 `sm:max-w-sm` 压窄调用方弹窗宽度 Bug，并升级 `SettingsDialog` 为 `sm:max-w-xl`（桌面实机由 `384×748` 恢复至 `576×748`）。
+  - 全面为小说工作台 20+ 个组件与 Hook 的全局事件监听器（特别是 `useImagePasteDrop` capture 粘贴/拖图、`CoverFlow` capture 滚轮、`FindReplaceBar`、`OutlinePanel`、`use-dismissable-layer`、`use-menu-keyboard`、`CategoryDialog`、`MapView`/`MapAnchorPicker`/`MapControlBar`/`MapDetailDialog`、`RelationGraph`、`TrashView`、`VaultOverlay`、`ExportCenter`、`TemplateComposer`、`list-dnd`、`FullscreenViewer`、`useMobileSelectionEvents`、`primitives` 等）补齐 `isNovelInteractionActive()` 后台守卫。
+  - 修复 `RelationGraph` 拖影 Portal 泄露至 `document.body` 的问题并收口至 `#overlay-root`；修复 `FullscreenViewer`/`ImageCropper` 对 `document.body.style.overflow` 的破坏性清空为无损保存还原；为小说主内容区补充 `select-text`。
+- **全链路自验证与正式打包记录**：
+  - `npm test`：**135 files / 1,010 tests passed**（新增 `tests/novel/v18StudioIsolation.test.tsx` 6 项）；`tsc --noEmit` & `npm run build`：0 errors。
+  - 桌面端 `cargo test --workspace`：**133 tests passed**；激活后端 `server/license-server` `cargo test`：**5 tests passed**；两处 `cargo clippy --all-targets -- -D warnings` 均 **0 warnings**。
+  - `npm run verify:clean`：`v1.8` 合规校验通过；三个只读源仓库（`game-canvas`、`KOKA-MKEditor`、`WOC-Studio-Ri`）核验均 **0 改动**。
+  - `ego-browser` 三工作台终检通过：`novelSettingsDialogRect: 576×748`、`insideOverlayRoot: true`、`insideWsNovel: true`、`novelMainUserSelect: "text"`、`docProseUserSelect: "text"`、`afterCtrlKInGame.novelOverlayChildren: 0`、`novelOverlayAfterDocShortcuts: 0`、`docRichEnteredViaCtrlE: true`、`docReadingRestoredViaCtrlE: true`、`runtimeErrors: []`。
+  - `npm run tauri:build`（`opt-level = 3` 性能优先正式构建）：
+    - NSIS 简体中文安装包：`11,444,489` 字节（**`10.91 MiB`**，`release/KOKAStudio_v1.8_x64-setup.exe`）
+    - 独立主程序：`30,541,824` 字节（**`29.13 MiB`**，`release/KOKAStudio_v1.8.exe`）
+
+---
+
 ## 2026-12-24 — `v1.7` 文档批注（`KOKA-MKEditor`）原型交互深度还原交付
 
 - **核心交付与实机抓 Bug 收获**：

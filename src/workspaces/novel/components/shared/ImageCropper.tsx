@@ -34,17 +34,15 @@ export function ImageCropper({
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null)
 
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = 'hidden'
-      setCrop({ x: 0, y: 0 })
-      setZoom(1)
-      setRotation(0)
-      setCroppedAreaPixels(null)
-    } else {
-      document.body.style.overflow = ''
-    }
+    if (!open) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    setCrop({ x: 0, y: 0 })
+    setZoom(1)
+    setRotation(0)
+    setCroppedAreaPixels(null)
     return () => {
-      document.body.style.overflow = ''
+      document.body.style.overflow = previousOverflow
     }
   }, [open])
 

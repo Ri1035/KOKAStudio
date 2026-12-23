@@ -20,6 +20,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronDown, ChevronUp, Download, Plus, SlidersHorizontal, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { COMPONENT_BY_ID, COMPONENT_IDS } from '@/lib/templates/registry'
 import { isComponentAvailable, isComponentWired } from '@/lib/templates/support'
 import { templateParamsFor } from '@/lib/templates/params'
@@ -482,6 +483,7 @@ export function TemplateComposer({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (!isNovelInteractionActive()) return
       if (event.key !== 'Escape') return
       if (paramsFor !== null) {
         setParamsFor(null)

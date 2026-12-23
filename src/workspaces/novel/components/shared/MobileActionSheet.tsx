@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { FLOAT_SHADOW } from '@/lib/ui-tokens'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 export interface ActionItem {
   id: string
@@ -40,6 +41,7 @@ export function MobileActionSheet({ open, onClose, title, actions }: MobileActio
   useEffect(() => {
     if (!open) return
     const handler = (e: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (e.key === 'Escape') onClose()
     }
     document.addEventListener('keydown', handler)

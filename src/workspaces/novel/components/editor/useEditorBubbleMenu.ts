@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import type { Editor } from '@tiptap/core'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 /**
  * 桌面端气泡菜单的显隐时机（移动端不参与）：
@@ -24,12 +25,17 @@ export function useEditorBubbleMenu({
 
   useEffect(() => {
     const down = (e: PointerEvent) => {
+      if (!isNovelInteractionActive()) return
       const el = editorRef.current?.view.dom
       if (el && el.contains(e.target as Node)) {
         isPointerDownRef.current = true
       }
     }
     const up = () => {
+      if (!isNovelInteractionActive()) {
+        isPointerDownRef.current = false
+        return
+      }
       const wasDown = isPointerDownRef.current
       isPointerDownRef.current = false
       if (wasDown) {

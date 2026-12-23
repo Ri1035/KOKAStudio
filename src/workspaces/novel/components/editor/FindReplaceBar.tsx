@@ -7,6 +7,7 @@ import { CaseSensitive, ChevronDown, ChevronUp, X } from 'lucide-react'
 import { BTN_PRIMARY, BTN_QUIET, ICON_BTN_MD, INPUT_LINE, PANEL } from '@/lib/ui-tokens'
 import { Tip } from '@/components/ui/tooltip'
 import { findMatches, nextMatchIndex, replaceAllMatches, replaceMatch, selectMatch } from './find-replace'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 interface FindReplaceBarProps {
   editor: Editor
@@ -47,6 +48,7 @@ export function FindReplaceBar({ editor, onClose }: FindReplaceBarProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (e.key === 'Escape') {
         e.preventDefault()
         onClose()

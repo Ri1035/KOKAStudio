@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 import { MENU, MENU_GROUP_LABEL, MENU_ITEM_BASE } from '@/lib/ui-tokens'
 import { cn } from '@/lib/utils'
 import { shortcutLabel } from '@/lib/shortcut-label'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 export interface ToolbarMenuItem {
   label: string
@@ -39,11 +40,13 @@ export function ToolbarMenu({ anchor, groups, onClose }: ToolbarMenuProps) {
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
+      if (!isNovelInteractionActive()) return
       if (!(e.target instanceof Node)) return
       if (ref.current?.contains(e.target) || anchor.contains(e.target)) return
       onClose()
     }
     const onKey = (e: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (e.key === 'Escape') onClose()
     }
     document.addEventListener('pointerdown', onDown, true)

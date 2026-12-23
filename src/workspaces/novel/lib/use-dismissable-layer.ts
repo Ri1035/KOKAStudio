@@ -15,6 +15,7 @@
  * 淡入淡出计时器，事件模型不同，本轮不合并（见 `MenuSurface` 顶部注释）。
  */
 import { useEffect, useRef, type RefObject } from 'react'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 export function useDismissableLayer<T extends HTMLElement = HTMLDivElement>({
   onClose,
@@ -29,10 +30,12 @@ export function useDismissableLayer<T extends HTMLElement = HTMLDivElement>({
     if (!enabled) return
 
     const onPointerDown = (event: PointerEvent) => {
+      if (!isNovelInteractionActive()) return
       const el = ref.current
       if (el && !el.contains(event.target as Node)) onClose()
     }
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (event.key === 'Escape') onClose()
     }
 

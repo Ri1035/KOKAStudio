@@ -6,6 +6,7 @@ import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import { X } from 'lucide-react'
 import { ICON_BTN_MD, PANEL, ROUND_ITEM } from '@/lib/ui-tokens'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 interface OutlineHeading {
   pos: number
@@ -53,6 +54,7 @@ export function OutlinePanel({ editor, onClose }: OutlinePanelProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (e.key === 'Escape') {
         e.preventDefault()
         onClose()

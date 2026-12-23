@@ -6,6 +6,7 @@ import { compressImageFile } from '@/lib/image-compress'
 import { saveBlobToDiskOrToast } from '@/lib/image-service'
 import { clipboardHasReadableText, clipboardImageFiles } from './paste'
 import { beginHistoryBatch, closeUndoGroup } from './undo-grouping'
+import { isNovelInteractionActive } from '@/lib/studio-bridge'
 
 function transferOf(event: Event): DataTransfer | null {
   const carrier = event as Event & { dataTransfer?: DataTransfer; clipboardData?: DataTransfer }
@@ -73,6 +74,7 @@ export function useImagePasteDrop(editor: Editor | null): { dragging: boolean } 
     const root = editor.view.dom
 
     const onPaste = (event: ClipboardEvent) => {
+      if (!isNovelInteractionActive()) return
       if (!isInside(event.target as Node | null, root)) return
       const data = transferOf(event)
       const files = clipboardImageFiles(data)
@@ -86,6 +88,7 @@ export function useImagePasteDrop(editor: Editor | null): { dragging: boolean } 
     }
 
     const onDragOver = (event: DragEvent) => {
+      if (!isNovelInteractionActive()) return
       if (!isInside(event.target as Node | null, root)) return
       const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : []
       if (!types.includes('Files')) return
@@ -94,12 +97,14 @@ export function useImagePasteDrop(editor: Editor | null): { dragging: boolean } 
     }
 
     const onDragLeave = (event: DragEvent) => {
+      if (!isNovelInteractionActive()) return
       const related = event.relatedTarget as Node | null
       if (related && (related === root || root.contains(related))) return
       setDragging(false)
     }
 
     const onDrop = (event: DragEvent) => {
+      if (!isNovelInteractionActive()) return
       setDragging(false)
       if (!isInside(event.target as Node | null, root)) return
       const files = clipboardImageFiles(transferOf(event))
