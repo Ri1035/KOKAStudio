@@ -6,9 +6,11 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Cpu,
   Eye,
   EyeOff,
   FolderKanban,
+  Globe,
   KeyRound,
   Layers,
   Link2,
@@ -57,12 +59,17 @@ import {
   isDemoIpBundle,
   useIpWorkspaceStore
 } from '../workspace-link/ipWorkspaceStore';
-
-interface LicenseStatusView {
-  edition: string;
-  active: boolean;
-  summary: string;
-}
+import {
+  DEFAULT_BROWSER_LICENSE_STATUS,
+  activateOfflineLicense,
+  activateOnlineLicense,
+  buildLicenseReceiptText,
+  deactivateLicense,
+  fetchLicenseStatus,
+  getLicenseModeMeta,
+  parseLicenseTokenPreview,
+  type LicenseStatusView
+} from '../license/licenseClient';
 
 export const StudioSettingsModal: React.FC = () => {
   const open = useStudioStore(s => s.studioSettingsOpen);
@@ -84,12 +91,18 @@ export const StudioSettingsModal: React.FC = () => {
 
   const [themeJsonInput, setThemeJsonInput] = useState('');
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
-  const [licenseStatus, setLicenseStatus] = useState<LicenseStatusView>({
-    edition: '本地全功能开发版',
-    active: true,
-    summary: '当前处于单机全功能开放模式；Ed25519 离线买断验签引擎已就绪。'
-  });
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatusView>(
+    DEFAULT_BROWSER_LICENSE_STATUS
+  );
+  const [licenseActivateMode, setLicenseActivateMode] = useState<'offline' | 'online'>('offline');
   const [licenseInput, setLicenseInput] = useState('');
+  const [onlineServerUrl, setOnlineServerUrl] = useState('http://127.0.0.1:8787');
+  const [onlineActivationCode, setOnlineActivationCode] = useState('');
+  const [onlineEmail, setOnlineEmail] = useState('');
+  const [activatingLicense, setActivatingLicense] = useState(false);
+  const [deactivatingLicense, setDeactivatingLicense] = useState(false);
+  const [copiedMachineId, setCopiedMachineId] = useState(false);
+  const [copiedReceipt, setCopiedReceipt] = useState(false);
 
   // 全局统一 AI 配置与外部 Agent HTTP 网关状态
   const aiSettings = useStudioAiStore(s => s.settings);
@@ -128,16 +141,12 @@ export const StudioSettingsModal: React.FC = () => {
     if (!open) return;
     setNotice(null);
     setCopiedPrompt(false);
+    setCopiedMachineId(false);
+    setCopiedReceipt(false);
     void hydrateAiAndGateway();
-    if (isTauri()) {
-      void invoke<LicenseStatusView>('license_get_status')
-        .then(res => {
-          if (res && typeof res.summary === 'string') {
-            setLicenseStatus(res);
-          }
-        })
-        .catch(() => {});
-    }
+    void fetchLicenseStatus()
+      .then(res => setLicenseStatus(res))
+      .catch(() => {});
   }, [open, hydrateAiAndGateway]);
 
   useEffect(() => {
@@ -197,24 +206,97 @@ export const StudioSettingsModal: React.FC = () => {
     }
   };
 
+  const copyPlainText = async (text: string): Promise<void> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+    } catch {
+      // 回退到临时 textarea 复制
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  };
+
+  const handleCopyMachineId = async () => {
+    const fp = licenseStatus.machineIdHash || '';
+    if (!fp) return;
+    await copyPlainText(fp);
+    setCopiedMachineId(true);
+    window.setTimeout(() => setCopiedMachineId(false), 1800);
+    showFeedback('ok', `已复制本机设备指纹摘要：${fp}`);
+  };
+
+  const handleCopyLicenseReceipt = async () => {
+    const receipt = buildLicenseReceiptText(licenseStatus);
+    await copyPlainText(receipt);
+    setCopiedReceipt(true);
+    window.setTimeout(() => setCopiedReceipt(false), 1800);
+    showFeedback('ok', '已复制当前授权信息回执至剪贴板，可用于留档或换机核对。');
+  };
+
   const handleVerifyLicense = async () => {
     if (!licenseInput.trim()) {
-      showFeedback('err', '请输入离线买断许可证密钥');
+      showFeedback('err', '请粘贴离线买断证书（格式：KOKA1.<载荷>.<签名>）');
       return;
     }
-    if (!isTauri()) {
-      showFeedback('ok', '浏览器预览模式下无需激活，桌面端支持 Ed25519 离线买断证书校验。');
-      return;
-    }
+    setActivatingLicense(true);
+    setNotice(null);
     try {
-      const status = await invoke<LicenseStatusView>('license_activate', {
-        licenseKey: licenseInput.trim()
-      });
+      const status = await activateOfflineLicense(licenseInput.trim());
       setLicenseStatus(status);
       setLicenseInput('');
       showFeedback('ok', status.summary);
     } catch (err) {
       showFeedback('err', err instanceof Error ? err.message : String(err));
+    } finally {
+      setActivatingLicense(false);
+    }
+  };
+
+  const handleActivateOnlineLicense = async () => {
+    setActivatingLicense(true);
+    setNotice(null);
+    try {
+      const status = await activateOnlineLicense({
+        serverUrl: onlineServerUrl,
+        activationCode: onlineActivationCode,
+        email: onlineEmail
+      });
+      setLicenseStatus(status);
+      setOnlineActivationCode('');
+      showFeedback(
+        'ok',
+        `在线换证并通过本机 Ed25519 二次验签落盘：${status.summary}`
+      );
+    } catch (err) {
+      showFeedback('err', err instanceof Error ? err.message : String(err));
+    } finally {
+      setActivatingLicense(false);
+    }
+  };
+
+  const handleDeactivateLicense = async () => {
+    setDeactivatingLicense(true);
+    setNotice(null);
+    try {
+      const status = await deactivateLicense();
+      setLicenseStatus(status);
+      showFeedback(
+        'ok',
+        '已移除本机离线买断证书并恢复默认单机开放状态（本地所有项目文件原样保留）。'
+      );
+    } catch (err) {
+      showFeedback('err', err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeactivatingLicense(false);
     }
   };
 
@@ -1530,46 +1612,371 @@ export const StudioSettingsModal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 买断授权状态与离线激活预留 */}
-                <div
-                  className="p-4 rounded-xl border space-y-3"
-                  style={{
-                    backgroundColor: 'var(--koka-bg-canvas)',
-                    borderColor: 'var(--koka-border)'
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-bold text-sm">版本与离线买断授权（Ed25519 验签底座）</div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                      {licenseStatus.edition}
-                    </span>
-                  </div>
-                  <p className="text-[11px]" style={{ color: 'var(--koka-text-muted)' }}>
-                    {licenseStatus.summary}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={licenseInput}
-                      onChange={e => setLicenseInput(e.target.value)}
-                      placeholder="预留离线买断激活码输入（KOKA-XXXX-...）"
-                      className="flex-1 px-3 py-1.5 rounded-lg border font-mono text-[11px] focus:outline-none"
+                {/* 离线买断授权完整闭环面板 */}
+                {(() => {
+                  const modeMeta = getLicenseModeMeta(licenseStatus.mode);
+                  const tokenPreview = licenseInput.trim()
+                    ? parseLicenseTokenPreview(licenseInput)
+                    : null;
+                  const badgeToneClass =
+                    modeMeta.tone === 'emerald'
+                      ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-300 border-emerald-500/35'
+                      : modeMeta.tone === 'sky'
+                        ? 'bg-sky-500/15 text-sky-500 dark:text-sky-300 border-sky-500/35'
+                        : 'bg-amber-500/15 text-amber-500 dark:text-amber-300 border-amber-500/35';
+
+                  return (
+                    <div
+                      data-testid="license-panel"
+                      className="p-4 rounded-xl border space-y-4"
                       style={{
-                        backgroundColor: 'var(--koka-bg-surface)',
-                        borderColor: 'var(--koka-border-strong)',
-                        color: 'var(--koka-text-main)'
+                        backgroundColor: 'var(--koka-bg-canvas)',
+                        borderColor: 'var(--koka-border)'
                       }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleVerifyLicense()}
-                      className="px-3 py-1.5 rounded-lg border text-xs font-semibold hover:bg-slate-500/10 cursor-pointer"
-                      style={{ borderColor: 'var(--koka-border-strong)' }}
                     >
-                      校验许可证
-                    </button>
-                  </div>
-                </div>
+                      {/* 顶部状态头 */}
+                      <div className="flex items-start justify-between gap-2 flex-wrap">
+                        <div>
+                          <div className="font-bold text-sm flex items-center gap-1.5">
+                            <KeyRound className="w-4 h-4" style={{ color: 'var(--koka-accent)' }} />
+                            <span>Ed25519 离线买断授权</span>
+                          </div>
+                          <p className="text-[11px] mt-0.5" style={{ color: 'var(--koka-text-muted)' }}>
+                            {licenseStatus.summary}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            data-testid="license-mode-badge"
+                            className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border ${badgeToneClass}`}
+                          >
+                            {modeMeta.label}
+                          </span>
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[10.5px] font-medium border"
+                            style={{
+                              backgroundColor: 'var(--koka-bg-surface)',
+                              borderColor: 'var(--koka-border)',
+                              color: 'var(--koka-text-main)'
+                            }}
+                          >
+                            {licenseStatus.edition}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 本机设备指纹与证书详情 */}
+                      <div
+                        className="p-3 rounded-xl border space-y-2 text-[11px]"
+                        style={{
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          borderColor: 'var(--koka-border)'
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5" style={{ color: 'var(--koka-text-muted)' }}>
+                            <Cpu className="w-3.5 h-3.5 shrink-0" />
+                            <span>本机设备指纹摘要（SHA-256，仅本地单向脱敏）</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <code
+                              data-testid="license-machine-id"
+                              className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded border select-all"
+                              style={{
+                                backgroundColor: 'var(--koka-bg-canvas)',
+                                borderColor: 'var(--koka-border)',
+                                color: 'var(--koka-accent-text)'
+                              }}
+                            >
+                              {licenseStatus.machineIdHash || 'sha256:pending'}
+                            </code>
+                            <button
+                              type="button"
+                              data-testid="license-copy-machine-id"
+                              onClick={() => void handleCopyMachineId()}
+                              className="px-2 py-0.5 rounded border text-[10.5px] inline-flex items-center gap-1 hover:bg-slate-500/10 cursor-pointer"
+                              style={{
+                                borderColor: 'var(--koka-border-strong)',
+                                color: 'var(--koka-text-main)'
+                              }}
+                            >
+                              {copiedMachineId ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              <span>{copiedMachineId ? '已复制' : '复制指纹'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {(licenseStatus.licenseId ||
+                          licenseStatus.emailMasked ||
+                          licenseStatus.activatedAt ||
+                          licenseStatus.expiresAt) && (
+                          <div
+                            className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-2 border-t"
+                            style={{ borderColor: 'var(--koka-border)' }}
+                          >
+                            {licenseStatus.licenseId && (
+                              <div>
+                                <span style={{ color: 'var(--koka-text-muted)' }}>证书编号：</span>
+                                <code className="font-mono font-semibold">{licenseStatus.licenseId}</code>
+                              </div>
+                            )}
+                            {licenseStatus.emailMasked && (
+                              <div>
+                                <span style={{ color: 'var(--koka-text-muted)' }}>购买邮箱：</span>
+                                <code className="font-mono">{licenseStatus.emailMasked}</code>
+                              </div>
+                            )}
+                            {licenseStatus.activatedAt && (
+                              <div>
+                                <span style={{ color: 'var(--koka-text-muted)' }}>签发时间：</span>
+                                <code className="font-mono">{licenseStatus.activatedAt}</code>
+                              </div>
+                            )}
+                            <div>
+                              <span style={{ color: 'var(--koka-text-muted)' }}>有效期限：</span>
+                              <code className="font-mono">
+                                {licenseStatus.expiresAt || '永久有效（买断制）'}
+                              </code>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 双激活模式切换 */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div
+                            className="inline-flex rounded-lg border p-0.5"
+                            style={{
+                              backgroundColor: 'var(--koka-bg-surface)',
+                              borderColor: 'var(--koka-border)'
+                            }}
+                          >
+                            <button
+                              type="button"
+                              data-testid="license-mode-offline"
+                              onClick={() => setLicenseActivateMode('offline')}
+                              className="px-3 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              style={{
+                                backgroundColor:
+                                  licenseActivateMode === 'offline'
+                                    ? 'var(--koka-accent)'
+                                    : 'transparent',
+                                color:
+                                  licenseActivateMode === 'offline'
+                                    ? '#ffffff'
+                                    : 'var(--koka-text-muted)'
+                              }}
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>离线证书验签</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="license-mode-online"
+                              onClick={() => setLicenseActivateMode('online')}
+                              className="px-3 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              style={{
+                                backgroundColor:
+                                  licenseActivateMode === 'online'
+                                    ? 'var(--koka-accent)'
+                                    : 'transparent',
+                                color:
+                                  licenseActivateMode === 'online'
+                                    ? '#ffffff'
+                                    : 'var(--koka-text-muted)'
+                              }}
+                            >
+                              <Globe className="w-3 h-3" />
+                              <span>激活码在线换证</span>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-testid="license-copy-receipt-btn"
+                              onClick={() => void handleCopyLicenseReceipt()}
+                              className="px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 hover:bg-slate-500/10 cursor-pointer"
+                              style={{
+                                borderColor: 'var(--koka-border-strong)',
+                                color: 'var(--koka-text-main)'
+                              }}
+                            >
+                              {copiedReceipt ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              <span>{copiedReceipt ? '已复制回执' : '复制授权回执'}</span>
+                            </button>
+
+                            {licenseStatus.mode !== 'dev_unlocked' && (
+                              <button
+                                type="button"
+                                data-testid="license-deactivate-btn"
+                                disabled={deactivatingLicense}
+                                onClick={() => void handleDeactivateLicense()}
+                                className="px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-500 dark:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-rose-500/20 cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{deactivatingLicense ? '解绑中...' : '移除本机证书'}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {licenseActivateMode === 'offline' ? (
+                          <div className="space-y-2">
+                            <textarea
+                              data-testid="license-offline-input"
+                              rows={3}
+                              value={licenseInput}
+                              onChange={e => setLicenseInput(e.target.value)}
+                              placeholder="粘贴完整 Ed25519 离线买断证书（KOKA1.<base64url_payload>.<base64url_signature>）"
+                              className="w-full px-3 py-2 rounded-lg border font-mono text-[11px] focus:outline-none resize-y"
+                              style={{
+                                backgroundColor: 'var(--koka-bg-surface)',
+                                borderColor: 'var(--koka-border-strong)',
+                                color: 'var(--koka-text-main)'
+                              }}
+                            />
+
+                            {tokenPreview && (
+                              <div
+                                className={`px-3 py-2 rounded-lg border text-[11px] ${
+                                  tokenPreview.validFormat
+                                    ? 'border-sky-500/35 bg-sky-500/10 text-sky-600 dark:text-sky-300'
+                                    : 'border-rose-500/35 bg-rose-500/10 text-rose-500 dark:text-rose-300'
+                                }`}
+                              >
+                                {tokenPreview.validFormat ? (
+                                  <span>
+                                    结构预检通过：版本「{tokenPreview.edition}」 · 编号{' '}
+                                    <code className="font-mono">{tokenPreview.licenseId}</code>
+                                    {tokenPreview.emailMasked ? ` · ${tokenPreview.emailMasked}` : ''}
+                                    （点击右侧按钮完成本机 Ed25519 密码学验签）
+                                  </span>
+                                ) : (
+                                  <span>{tokenPreview.error}</span>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px]" style={{ color: 'var(--koka-text-muted)' }}>
+                                全程断网本地验证，无需连接任何云端服务器。
+                              </span>
+                              <button
+                                type="button"
+                                data-testid="license-offline-submit-btn"
+                                disabled={activatingLicense}
+                                onClick={() => void handleVerifyLicense()}
+                                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer hover:opacity-90 disabled:opacity-50"
+                                style={{ backgroundColor: 'var(--koka-accent)' }}
+                              >
+                                {activatingLicense ? '验签中...' : '离线验签并激活'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-medium" style={{ color: 'var(--koka-text-muted)' }}>
+                                  激活服务端地址（自托管 Axum 服务）
+                                </label>
+                                <input
+                                  type="text"
+                                  data-testid="license-online-server-input"
+                                  value={onlineServerUrl}
+                                  onChange={e => setOnlineServerUrl(e.target.value)}
+                                  placeholder="http://127.0.0.1:8787"
+                                  className="w-full px-3 py-1.5 rounded-lg border font-mono text-[11px] focus:outline-none"
+                                  style={{
+                                    backgroundColor: 'var(--koka-bg-surface)',
+                                    borderColor: 'var(--koka-border-strong)',
+                                    color: 'var(--koka-text-main)'
+                                  }}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-medium" style={{ color: 'var(--koka-text-muted)' }}>
+                                  购买邮箱（可选核对）
+                                </label>
+                                <input
+                                  type="email"
+                                  data-testid="license-online-email-input"
+                                  value={onlineEmail}
+                                  onChange={e => setOnlineEmail(e.target.value)}
+                                  placeholder="例如 koka2996978242@outlook.com"
+                                  className="w-full px-3 py-1.5 rounded-lg border text-[11px] focus:outline-none"
+                                  style={{
+                                    backgroundColor: 'var(--koka-bg-surface)',
+                                    borderColor: 'var(--koka-border-strong)',
+                                    color: 'var(--koka-text-main)'
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                data-testid="license-online-code-input"
+                                value={onlineActivationCode}
+                                onChange={e => setOnlineActivationCode(e.target.value)}
+                                placeholder="输入买断激活码（如 KOKA-XXXX-XXXX-XXXX）"
+                                className="flex-1 px-3 py-1.5 rounded-lg border font-mono text-[11px] focus:outline-none"
+                                style={{
+                                  backgroundColor: 'var(--koka-bg-surface)',
+                                  borderColor: 'var(--koka-border-strong)',
+                                  color: 'var(--koka-text-main)'
+                                }}
+                              />
+                              <button
+                                type="button"
+                                data-testid="license-online-submit-btn"
+                                disabled={activatingLicense}
+                                onClick={() => void handleActivateOnlineLicense()}
+                                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white shrink-0 cursor-pointer hover:opacity-90 disabled:opacity-50"
+                                style={{ backgroundColor: 'var(--koka-accent)' }}
+                              >
+                                {activatingLicense ? '换证验签中...' : '在线换取离线证书'}
+                              </button>
+                            </div>
+                            <p className="text-[10.5px]" style={{ color: 'var(--koka-text-muted)' }}>
+                              仅在首次换证时连接激活服务端，签发后的证书会在本机通过内置 Ed25519 公钥二次验签并落盘，此后完全离线运行。
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 本地优先不锁文件承诺 */}
+                      <div
+                        className="p-3 rounded-xl border flex items-start gap-2.5 text-[11px]"
+                        style={{
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          borderColor: 'rgba(16, 185, 129, 0.35)'
+                        }}
+                      >
+                        <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5 leading-relaxed">
+                          <div className="font-semibold" style={{ color: 'var(--koka-text-main)' }}>
+                            本地优先、绝不锁文件承诺
+                          </div>
+                          <p style={{ color: 'var(--koka-text-muted)' }}>
+                            游戏构建画布 JSON、文档批注 Markdown/Typst 与小说设定库全部以开放明文存储在您的本地磁盘。无论处于单机开放、试用、买断或到期状态，您始终拥有对本地文件的完整读取、备份与导出主权。
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* 版本与基线信息 */}
                 <div

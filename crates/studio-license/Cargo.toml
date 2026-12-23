@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 description = "KOKAStudio Ed25519 离线买断许可证验签与授权状态管理"
 
+[features]
+default = ["online-client"]
+online-client = ["dep:reqwest"]
+
 [dependencies]
 studio-protocol.workspace = true
 ed25519-dalek.workspace = true
@@ -14,3 +18,4 @@ base64.workspace = true
 sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+reqwest = { workspace = true, optional = true }

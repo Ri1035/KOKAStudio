@@ -4,6 +4,25 @@
 
 ---
 
+## 2026-12-23 — `v1.5` Ed25519 离线买断闭环、独立轻量 Axum 激活后端与正式桌面打包收官
+
+- **核心交付**：
+  - **桌面端离线买断闭环**：`crates/studio-license` 完整落地本机单向脱敏 SHA-256 设备指纹、四态授权状态机（`dev_unlocked` / `trial` / `buyout_activated` / `expired_read_only`）、无外部依赖 RFC3339 有效期判定、设备匹配验签、`sign_license_payload` 与 `activate_online_in_dir`；`src-tauri` 注册全部 5 项 `license_*` 命令；前端新增 `src/shared/license/licenseClient.ts` 并升级 `StudioSettingsModal`「托盘与授权关于」为双模式离线买断管理面板。
+  - **独立轻量 Axum 激活后端**：新建 `server/license-server/`（Rust + Axum 0.8 + SQLite + Ed25519），物理隔离于桌面端 Workspace，提供 `/health`、`/api/v1/orders/webhook`、`/api/v1/licenses/activate`、`/api/v1/licenses/deactivate` 4 个标准端点与部署说明 `README.md`。
+- **全链路自验证与正式打包记录**：
+  - `npm test`：**132 files / 994 tests passed**；`tsc --noEmit` & `npm run build`：0 errors。
+  - 桌面端 `cargo test --workspace`：**133 tests passed**；`cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**。
+  - 激活后端 `server/license-server` `cargo test`：**5 end-to-end integration tests passed**（含真实本地 TCP 在线换证 + 停机离线重载）；`cargo clippy --all-targets -- -D warnings`：**0 warnings**。
+  - 许可证依赖审计：桌面端与激活后端均为 **0 个强制 GPL/AGPL 依赖**（唯一含 GPL 字样的 `r-efi` 为 `MIT OR Apache-2.0 OR LGPL-2.1-or-later` 三选一宽松许可）。
+  - `ego-browser` 实机验收：核验 `KOKAStudio v1.5` 标题、`[data-testid="license-panel"]` 设备指纹复制、离线证书即时结构预检/激活/解绑恢复、激活码在线换证双模式切换及跨工作台切页保活零报错通过。
+  - `npm run tauri:build`（`opt-level = 3` 性能优先正式构建）：
+    - NSIS 简体中文安装包：`11,436,385` 字节（**`10.91 MiB`**，`release/KOKAStudio_v1.5_x64-setup.exe`）
+    - 独立主程序：`30,539,264` 字节（**`29.12 MiB`**，`release/KOKAStudio_v1.5.exe`）
+  - 源仓库只读保护核验：`game-canvas`、`WOC-Studio-Ri`、`KOKA-MKEditor` 均 `git status --short` 为空（0 改动）。
+  - `npm run verify:clean`：`v1.5` 两段版本号、无 AI 水印、无明文凭证、无 GPL 污染全部通过。
+
+---
+
 ## 2026-12-23 — `v1.4` Rust FTS5 全文索引与同 IP 项目包跨页联动交付
 
 - **核心交付**：

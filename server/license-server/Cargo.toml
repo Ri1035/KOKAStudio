@@ -1,0 +1,28 @@
+[package]
+name = "koka-license-server"
+version = "1.5.0"
+edition = "2021"
+authors = ["KOKA <koka2996978242@outlook.com>"]
+license = "MIT"
+repository = "https://github.com/Ri1035/KOKAStudio"
+description = "KOKAStudio 轻量级买断授权与 Ed25519 离线证书签发后端服务（Rust + Axum + SQLite）"
+
+# 保持与桌面端 Workspace 隔离，避免桌面二进制引入 HTTP 服务端依赖
+[workspace]
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rusqlite = { version = "0.41", features = ["bundled"] }
+ed25519-dalek = { version = "2.1", features = ["std"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+studio-protocol = { path = "../../crates/studio-protocol" }
+studio-license = { path = "../../crates/studio-license", default-features = false }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+studio-license = { path = "../../crates/studio-license", features = ["online-client"] }

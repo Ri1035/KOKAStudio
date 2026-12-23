@@ -2,6 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.5 (2026-12-23)
+
+### 新增
+- **Ed25519 离线买断授权完整闭环（`crates/studio-license` + `src-tauri` + `StudioSettingsModal`）**：
+  - 升级 [crates/studio-license/src/lib.rs](crates/studio-license/src/lib.rs)：引入本地单向脱敏 SHA-256 设备指纹（`get_or_create_machine_id_hash`，仅存本地随机盐，不上传明文硬件信息）、四态授权状态机（`dev_unlocked` / `trial` / `buyout_activated` / `expired_read_only`）、无外部时间依赖的 RFC3339 到期判定、设备指纹绑定校验（`verify_license_for_device`）、公共签名入口（`sign_license_payload`）及激活码在线换证与本地内置公钥二次验签落盘（`activate_online_in_dir` / `deactivate_online`）。
+  - 扩展 [crates/studio-protocol/src/lib.rs](crates/studio-protocol/src/lib.rs) 与 [src-tauri/src/lib.rs](src-tauri/src/lib.rs)，新增 `license_get_machine_id`、`license_activate_online` 共 5 项 `license_*` 授权命令（全软件原生 Rust 命令总计 141 项）以及前后端共享的发卡 Webhook / 激活 / 解绑协议结构。
+  - 新增 [src/shared/license/licenseClient.ts](src/shared/license/licenseClient.ts) 并全面升级 [StudioSettingsModal.tsx](src/shared/shell/StudioSettingsModal.tsx)「托盘与授权关于」页签：展示四态授权徽标、本机设备指纹与一键复制、证书详情、授权信息回执复制、**「离线证书验签（带输入即时结构预检）」与「激活码在线换证」双模式表单**、移除本机证书解绑，以及显式「本地优先、绝不锁文件承诺」。
+- **独立轻量级 Rust 买断激活后端（`server/license-server/`）**：
+  - 基于 **Rust + Axum 0.8 + SQLite (`rusqlite` bundled) + Ed25519** 实现独立可自托管商业化授权服务（物理隔离于桌面 Workspace，不增加桌面端体积与依赖），直接复用 `studio-protocol` 与 `studio-license` 单一权威签名逻辑。
+  - 提供 4 个标准 HTTP 端点：`GET /health`、`POST /api/v1/orders/webhook`（`X-Koka-Webhook-Secret` 鉴权 + 按 `orderId` 幂等签发 `KOKA-XXXX-XXXX-XXXX` 买断激活码）、`POST /api/v1/licenses/activate`（同设备幂等续签、设备数上限 `409 Conflict` 拦截与 Ed25519 离线证书签发）、`POST /api/v1/licenses/deactivate`（解绑旧设备释放名额），并附带完整部署文档 [server/license-server/README.md](server/license-server/README.md)。
+- **性能优先正式桌面安装包构建（`opt-level = 3`）**：
+  - 完成 `v1.5` 最终正式发行构建：Windows NSIS 简体中文安装包 **`10.91 MiB`**（`11,436,385` 字节，`release/KOKAStudio_v1.5_x64-setup.exe`），独立主程序 **`29.12 MiB`**（`30,539,264` 字节，`release/KOKAStudio_v1.5.exe`）。
+
+### 测试与验证
+- 前端 Vitest 提升至 **132 文件 / 994 项单测全绿**（新增 `tests/license/licenseClient.test.ts` 10 项）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust 桌面端 `cargo test --workspace` 提升至 **133 / 133 项单测全绿**；独立激活后端 `server/license-server` **5 / 5 项端到端集成测试全绿**（含真实本地 TCP 在线换证 + 停机断网离线重加载验签闭环）；桌面端与服务端两处 `cargo clippy --all-targets -- -D warnings` 均 **0 警告**；许可证审计桌面端与服务端均 **0 个强制 GPL/AGPL 依赖**。
+- `node scripts/verify-clean.mjs` 合规通过（两段式版本 `v1.5`、无 AI 水印、无明文凭证、无 GPL 污染）；`ego-browser` 实机验收双模式离线买断面板、设备指纹复制、结构预检/激活/解绑恢复与三页切换保活全部通过；核验三只读源仓库（`game-canvas`、`WOC-Studio-Ri`、`KOKA-MKEditor`）保持 0 改动。
+
 ## v1.4 (2026-12-23)
 
 ### 新增

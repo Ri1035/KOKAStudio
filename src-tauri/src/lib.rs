@@ -36,8 +36,9 @@ use studio_core::ip_workspace::{
     open_or_init_ip_workspace, save_saved_ip_workspace,
 };
 use studio_license::{
-    activate_license_in_dir, deactivate_license_in_dir, default_dev_license_status,
-    load_license_status_from_dir, DEFAULT_PUBLIC_KEY_BYTES,
+    activate_license_in_dir, activate_online_in_dir, deactivate_license_in_dir,
+    default_dev_license_status, get_or_create_machine_id_hash, load_license_status_from_dir,
+    DEFAULT_PUBLIC_KEY_BYTES,
 };
 use studio_protocol::{
     AgentBridgeCommand, AgentGatewayContextPatch, AgentGatewayInfo, AiSettings, ChatMessage,
@@ -500,9 +501,33 @@ fn license_get_status(app: AppHandle) -> LicenseStatus {
 }
 
 #[tauri::command]
+fn license_get_machine_id(app: AppHandle) -> Result<String, String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    Ok(get_or_create_machine_id_hash(&cfg_dir))
+}
+
+#[tauri::command]
 fn license_activate(app: AppHandle, license_key: String) -> Result<LicenseStatus, String> {
     let cfg_dir = app_config_dir_path(&app)?;
     activate_license_in_dir(&cfg_dir, &license_key, &DEFAULT_PUBLIC_KEY_BYTES)
+}
+
+#[tauri::command]
+async fn license_activate_online(
+    app: AppHandle,
+    server_url: String,
+    activation_code: String,
+    email: Option<String>,
+) -> Result<LicenseStatus, String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    activate_online_in_dir(
+        &cfg_dir,
+        &server_url,
+        &activation_code,
+        email.as_deref(),
+        &DEFAULT_PUBLIC_KEY_BYTES,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1386,7 +1411,9 @@ pub fn run() {
             core_get_ip_workspace,
             core_clear_ip_workspace,
             license_get_status,
+            license_get_machine_id,
             license_activate,
+            license_activate_online,
             license_deactivate,
             game_select_project_dir,
             game_get_last_project_dir,
@@ -1508,7 +1535,7 @@ pub fn run() {
             novel_engine::agent::secrets::api_key_hint
         ])
         .run(tauri::generate_context!())
-        .expect("error while running KOKAStudio v1.0 application");
+        .expect("error while running KOKAStudio application");
 }
 
 #[cfg(test)]

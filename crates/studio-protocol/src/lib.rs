@@ -63,6 +63,18 @@ pub struct LicenseStatus {
     pub edition: String,
     pub active: bool,
     pub summary: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub machine_id_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email_masked: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activated_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
 }
 
 /// Ed25519 离线买断证书签名载荷。
@@ -80,6 +92,65 @@ pub struct LicensePayload {
     pub issued_at: String,
     #[serde(default, alias = "expires_at")]
     pub expires_at: Option<String>,
+}
+
+/// 外部发卡平台 / 商城支付完成回调请求体（Webhook）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderWebhookRequest {
+    pub order_id: String,
+    pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_devices: Option<u32>,
+}
+
+/// 外部支付回调响应（按 `orderId` 幂等返回买断激活码）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderWebhookResponse {
+    pub order_id: String,
+    pub activation_code: String,
+    pub edition: String,
+    pub max_devices: u32,
+    pub already_existed: bool,
+}
+
+/// 桌面端使用激活码在线换取 Ed25519 离线买断证书的请求体。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivateLicenseRequest {
+    pub activation_code: String,
+    pub machine_id_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+/// 激活服务端签发 Ed25519 离线买断证书的响应体。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivateLicenseResponse {
+    pub license_token: String,
+    pub payload: LicensePayload,
+    pub active_devices: u32,
+    pub max_devices: u32,
+}
+
+/// 桌面端或用户解绑指定设备名额的请求体。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeactivateLicenseRequest {
+    pub activation_code: String,
+    pub machine_id_hash: String,
+}
+
+/// 设备解绑响应体。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeactivateLicenseResponse {
+    pub deactivated: bool,
+    pub remaining_devices: u32,
 }
 
 /// AI 模型连接配置（与原 `game-canvas` 前端 `AiSettings` 字段 100% 对齐）。
@@ -647,5 +718,122 @@ mod tests {
         assert_eq!(h_val["score"], 1025.5);
         let h_parsed: NovelSearchHit = serde_json::from_value(h_val).unwrap();
         assert_eq!(h_parsed, hit);
+    }
+
+    #[test]
+    fn license_status_backward_compat_and_server_dto_camel_case_roundtrip() {
+        // 向下兼容旧版 3 字段 LicenseStatus JSON
+        let legacy: LicenseStatus = serde_json::from_str(
+            r#"{"edition":"本地全功能开放版","active":true,"summary":"ok"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.edition, "本地全功能开放版");
+        assert!(legacy.active);
+        assert_eq!(legacy.summary, "ok");
+        assert_eq!(legacy.mode, "");
+        assert_eq!(legacy.machine_id_hash, "");
+        assert_eq!(legacy.license_id, None);
+        assert_eq!(legacy.email_masked, None);
+        assert_eq!(legacy.activated_at, None);
+        assert_eq!(legacy.expires_at, None);
+
+        let full_status = LicenseStatus {
+            edition: "个人永久买断版".to_string(),
+            active: true,
+            summary: "已激活永久买断授权".to_string(),
+            mode: "buyout_activated".to_string(),
+            machine_id_hash: "sha256:0123456789abcdef".to_string(),
+            license_id: Some("KOKA-LIC-001".to_string()),
+            email_masked: Some("k***a@outlook.com".to_string()),
+            activated_at: Some("2026-12-23T00:00:00Z".to_string()),
+            expires_at: None,
+        };
+        let status_val = serde_json::to_value(&full_status).unwrap();
+        assert_eq!(status_val["mode"], "buyout_activated");
+        assert_eq!(status_val["machineIdHash"], "sha256:0123456789abcdef");
+        assert_eq!(status_val["licenseId"], "KOKA-LIC-001");
+        assert_eq!(status_val["emailMasked"], "k***a@outlook.com");
+        assert_eq!(status_val["activatedAt"], "2026-12-23T00:00:00Z");
+        assert!(status_val.get("expiresAt").is_none());
+
+        let webhook_req = OrderWebhookRequest {
+            order_id: "ORD-20261223-01".to_string(),
+            email: "buyer@example.com".to_string(),
+            edition: Some("个人永久买断版".to_string()),
+            max_devices: Some(3),
+        };
+        let req_val = serde_json::to_value(&webhook_req).unwrap();
+        assert_eq!(req_val["orderId"], "ORD-20261223-01");
+        assert_eq!(req_val["maxDevices"], 3);
+        assert_eq!(
+            serde_json::from_value::<OrderWebhookRequest>(req_val).unwrap(),
+            webhook_req
+        );
+
+        let webhook_res = OrderWebhookResponse {
+            order_id: "ORD-20261223-01".to_string(),
+            activation_code: "KOKA-ABCD-EFGH-2345".to_string(),
+            edition: "个人永久买断版".to_string(),
+            max_devices: 3,
+            already_existed: false,
+        };
+        let res_val = serde_json::to_value(&webhook_res).unwrap();
+        assert_eq!(res_val["activationCode"], "KOKA-ABCD-EFGH-2345");
+        assert_eq!(res_val["alreadyExisted"], false);
+        assert_eq!(
+            serde_json::from_value::<OrderWebhookResponse>(res_val).unwrap(),
+            webhook_res
+        );
+
+        let act_req = ActivateLicenseRequest {
+            activation_code: "KOKA-ABCD-EFGH-2345".to_string(),
+            machine_id_hash: "sha256:0123456789abcdef".to_string(),
+            email: Some("buyer@example.com".to_string()),
+        };
+        let act_req_val = serde_json::to_value(&act_req).unwrap();
+        assert_eq!(act_req_val["activationCode"], "KOKA-ABCD-EFGH-2345");
+        assert_eq!(act_req_val["machineIdHash"], "sha256:0123456789abcdef");
+
+        let act_res = ActivateLicenseResponse {
+            license_token: "KOKA1.abc.def".to_string(),
+            payload: LicensePayload {
+                license_id: "KOKA-LIC-001".to_string(),
+                edition: "个人永久买断版".to_string(),
+                email_masked: "b***r@example.com".to_string(),
+                machine_id_hash: Some("sha256:0123456789abcdef".to_string()),
+                issued_at: "2026-12-23T00:00:00Z".to_string(),
+                expires_at: None,
+            },
+            active_devices: 1,
+            max_devices: 3,
+        };
+        let act_res_val = serde_json::to_value(&act_res).unwrap();
+        assert_eq!(act_res_val["licenseToken"], "KOKA1.abc.def");
+        assert_eq!(act_res_val["activeDevices"], 1);
+        assert_eq!(act_res_val["maxDevices"], 3);
+        assert_eq!(
+            serde_json::from_value::<ActivateLicenseResponse>(act_res_val).unwrap(),
+            act_res
+        );
+
+        let deact_req = DeactivateLicenseRequest {
+            activation_code: "KOKA-ABCD-EFGH-2345".to_string(),
+            machine_id_hash: "sha256:0123456789abcdef".to_string(),
+        };
+        let deact_req_val = serde_json::to_value(&deact_req).unwrap();
+        assert_eq!(deact_req_val["activationCode"], "KOKA-ABCD-EFGH-2345");
+        assert_eq!(deact_req_val["machineIdHash"], "sha256:0123456789abcdef");
+
+        let deact_res = DeactivateLicenseResponse {
+            deactivated: true,
+            remaining_devices: 0,
+        };
+        let deact_res_val = serde_json::to_value(&deact_res).unwrap();
+        assert_eq!(deact_res_val["deactivated"], true);
+        assert_eq!(deact_res_val["remainingDevices"], 0);
+        assert_eq!(
+            serde_json::from_value::<DeactivateLicenseResponse>(deact_res_val).unwrap(),
+            deact_res
+        );
     }
 }
