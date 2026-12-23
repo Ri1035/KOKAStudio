@@ -1,75 +1,1199 @@
-import React from 'react';
-import { Layers, Settings } from 'lucide-react';
-import { WORKSPACE_MAP } from '../../shared/constants';
-import { StudioCornerTrigger } from '../../shared/shell/StudioCornerTrigger';
-import { useStudioStore } from '../../shared/shell/studioStore';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Info, RefreshCw, ShieldAlert } from 'lucide-react';
+import 'katex/dist/katex.min.css';
+import './doc.css';
+import { countMarkdown } from '@studio/shared/editor/wordCount';
+import { useStudioStore } from '@studio/shared/shell/studioStore';
+import {
+  docAdapter,
+  loadFavoritePaths,
+  saveFavoritePaths,
+  type DocGitCommit,
+  type DocGitStatus,
+  type DocRecentRoot,
+  type DocTreeNode,
+  type DocTypstCompileResult
+} from './adapters/docAdapter';
+import {
+  collectHeadings,
+  drawNoteLines,
+  parsePreviewNotes,
+  stripNoteBlocksForReading,
+  type NoteLineAnchor,
+  type PreviewNoteKind
+} from './core/notes';
+import {
+  appendReply,
+  deleteBlock,
+  insertNoteBlock,
+  replaceQuoteInDocument,
+  toggleReplyAccepted,
+  updateBlock
+} from './core/blockEdit';
+import { buildAnnotatedHtml, buildZip, placeholderImages } from './core/exportMd';
+import { renderReadingMarkdown } from './core/markdownRender';
+import { DocTopBar, type DocViewMode } from './components/DocTopBar';
+import { DocFileTree } from './components/DocFileTree';
+import { DocOutlinePane } from './components/DocOutlinePane';
+import { DocReadingView, type ReadingAnchorSnapshot } from './components/DocReadingView';
+import { DocRichEditor } from './components/DocRichEditor';
+import { DocSourceEditor } from './components/DocSourceEditor';
+import { DocTypstView } from './components/DocTypstView';
+import { DocNotesPanel } from './components/DocNotesPanel';
+import { DocGitDrawer } from './components/DocGitDrawer';
+import { DocFindBar } from './components/DocFindBar';
+import { DocStatusBar } from './components/DocStatusBar';
 
-/**
- * 文档批注工作台入口容器（v1.1 阶段接入完整四栏编辑器与 doc-engine）。
- */
+interface ConflictBannerState {
+  externalContent: string;
+  externalMtimeMs: number;
+  message: string;
+}
+
+interface ToastState {
+  id: number;
+  tone: 'info' | 'success' | 'error';
+  text: string;
+}
+
+function findFirstDocPath(nodes: DocTreeNode[]): string | null {
+  for (const n of nodes) {
+    if (!n.isDir && (n.ext === 'md' || n.ext === 'markdown')) return n.relPath;
+    if (n.isDir && n.children) {
+      const hit = findFirstDocPath(n.children);
+      if (hit) return hit;
+    }
+  }
+  for (const n of nodes) {
+    if (!n.isDir) return n.relPath;
+    if (n.isDir && n.children) {
+      const hit = findFirstDocPath(n.children);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function findAllMatchRanges(
+  source: string,
+  query: string,
+  caseSensitive: boolean
+): Array<{ start: number; end: number }> {
+  if (!query) return [];
+  const hay = caseSensitive ? source : source.toLowerCase();
+  const needle = caseSensitive ? query : query.toLowerCase();
+  const out: Array<{ start: number; end: number }> = [];
+  let from = 0;
+  while (from <= hay.length) {
+    const idx = hay.indexOf(needle, from);
+    if (idx < 0) break;
+    out.push({ start: idx, end: idx + query.length });
+    from = idx + Math.max(1, query.length);
+  }
+  return out;
+}
+
+function triggerBrowserDownload(filename: string, data: BlobPart, mime: string): void {
+  const blob = new Blob([data], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
+function stripExt(relPath: string): string {
+  const base = relPath.split('/').pop() || 'document';
+  return base.replace(/\.[^.]+$/, '') || base;
+}
+
 export const DocWorkspace: React.FC = () => {
-  const meta = WORKSPACE_MAP.doc;
-  const switchWorkspace = useStudioStore(s => s.switchWorkspace);
-  const openStudioSettings = useStudioStore(s => s.openStudioSettings);
+  const isDesktop = docAdapter.isDesktop();
+
+  // 目录与文档树状态
+  const [rootDir, setRootDir] = useState<string | null>(null);
+  const [recentRoots, setRecentRoots] = useState<DocRecentRoot[]>([]);
+  const [tree, setTree] = useState<DocTreeNode[]>([]);
+  const [activePath, setActivePath] = useState<string | null>(null);
+  const [favorites, setFavorites] = useState<string[]>(() => loadFavoritePaths('__demo__'));
+
+  // 编辑器内容与保存状态
+  const [content, setContent] = useState('');
+  const [savedContent, setSavedContent] = useState('');
+  const [baseMtimeMs, setBaseMtimeMs] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [watching, setWatching] = useState(false);
+  const [conflictState, setConflictState] = useState<ConflictBannerState | null>(null);
+
+  // 视图与面板布局开关（按视口宽度自适应展开，确保窄屏/半屏下中央正文区永远宽敞舒适）
+  const [viewMode, setViewMode] = useState<DocViewMode>('reading');
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 1040
+  );
+  const [outlineOpen, setOutlineOpen] = useState(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 1280
+  );
+  const [notesPanelOpen, setNotesPanelOpen] = useState(true);
+  const [gitDrawerOpen, setGitDrawerOpen] = useState(false);
+
+  // 批注交互与 SVG 连线状态
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  const [hoveredNoteId, setHoveredNoteId] = useState<string | null>(null);
+  const [showAllLines, setShowAllLines] = useState(true);
+  const [quoteFoundByNoteId, setQuoteFoundByNoteId] = useState<Record<string, boolean>>({});
+  const [activeHeadingLine, setActiveHeadingLine] = useState<number | null>(null);
+  const [sourceJumpLine, setSourceJumpLine] = useState<number | null>(null);
+
+  // 查找替换状态
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [currentFindIndex, setCurrentFindIndex] = useState(0);
+
+  // Git 与 Typst 状态
+  const [gitStatus, setGitStatus] = useState<DocGitStatus | null>(null);
+  const [gitCommits, setGitCommits] = useState<DocGitCommit[]>([]);
+  const [gitLoading, setGitLoading] = useState(false);
+  const [typstCompiling, setTypstCompiling] = useState(false);
+  const [typstResult, setTypstResult] = useState<DocTypstCompileResult | null>(null);
+
+  // 轻提示状态
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  // SVG 连线与 DOM 引用
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const readingScrollRef = useRef<HTMLDivElement | null>(null);
+  const notesPanelScrollRef = useRef<HTMLDivElement | null>(null);
+  const anchorsRef = useRef<ReadingAnchorSnapshot>({
+    marksByNoteId: new Map(),
+    positionAnchorByNoteId: new Map(),
+    quoteFoundByNoteId: {}
+  });
+  const rafIdRef = useRef<number | null>(null);
+
+  // 派生状态
+  const dirty = content !== savedContent;
+  const isTypstFile = Boolean(activePath && /\.typ$/i.test(activePath));
+  const notes = useMemo(() => (isTypstFile ? [] : parsePreviewNotes(content)), [content, isTypstFile]);
+  const headings = useMemo(() => (isTypstFile ? [] : collectHeadings(content)), [content, isTypstFile]);
+  const wordStats = useMemo(() => countMarkdown(content), [content]);
+  const findMatches = useMemo(
+    () => (findOpen && findQuery ? findAllMatchRanges(content, findQuery, findCaseSensitive) : []),
+    [findOpen, findQuery, content, findCaseSensitive]
+  );
+  const currentFindRange =
+    findMatches.length > 0
+      ? findMatches[((currentFindIndex % findMatches.length) + findMatches.length) % findMatches.length] ?? null
+      : null;
+
+  // 最新值 Ref（供异步监听与快捷键闭包安全读取）
+  const latestStateRef = useRef({
+    rootDir,
+    activePath,
+    content,
+    savedContent,
+    baseMtimeMs,
+    dirty,
+    isTypstFile
+  });
+  latestStateRef.current = {
+    rootDir,
+    activePath,
+    content,
+    savedContent,
+    baseMtimeMs,
+    dirty,
+    isTypstFile
+  };
+
+  const showToast = useCallback((text: string, tone: ToastState['tone'] = 'info') => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast({ id: Date.now(), tone, text });
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  // 同步未保存状态到三合一外壳全局 Store
+  useEffect(() => {
+    useStudioStore.getState().setWorkspaceDirty('doc', dirty);
+  }, [dirty]);
+
+  useEffect(() => {
+    return () => {
+      useStudioStore.getState().setWorkspaceDirty('doc', false);
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, []);
+
+  // 刷新 Git 状态与提交记录
+  const refreshGitInfo = useCallback(async (dir: string | null, relPath: string | null) => {
+    setGitLoading(true);
+    try {
+      const [status, log] = await Promise.all([
+        docAdapter.gitStatus(dir),
+        docAdapter.gitLog(dir, relPath, 25)
+      ]);
+      setGitStatus(status);
+      setGitCommits(log);
+    } finally {
+      setGitLoading(false);
+    }
+  }, []);
+
+  // 编译 Typst 文件
+  const handleCompileTypst = useCallback(
+    async (dir: string | null, relPath: string) => {
+      setTypstCompiling(true);
+      try {
+        const res = await docAdapter.typstCompile(dir, relPath);
+        setTypstResult(res);
+      } finally {
+        setTypstCompiling(false);
+      }
+    },
+    []
+  );
+
+  // 打开指定文档
+  const openDocument = useCallback(
+    async (dir: string | null, relPath: string) => {
+      try {
+        const res = await docAdapter.readFile(dir, relPath);
+        setActivePath(res.relPath);
+        setContent(res.content);
+        setSavedContent(res.content);
+        setBaseMtimeMs(res.mtimeMs);
+        setConflictState(null);
+        setActiveNoteId(null);
+        setHoveredNoteId(null);
+        setTypstResult(null);
+        void refreshGitInfo(dir, res.relPath);
+        if (/\.typ$/i.test(res.relPath)) {
+          void handleCompileTypst(dir, res.relPath);
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), 'error');
+      }
+    },
+    [handleCompileTypst, refreshGitInfo, showToast]
+  );
+
+  // 加载工作区目录树并打开默认文档
+  const loadWorkspaceRoot = useCallback(
+    async (dir: string | null, preferredPath?: string | null) => {
+      setRootDir(dir);
+      const scopeKey = dir ?? '__demo__';
+      setFavorites(loadFavoritePaths(scopeKey));
+      try {
+        const nextTree = await docAdapter.listTree(dir);
+        setTree(nextTree);
+        if (isDesktop) {
+          const recents = await docAdapter.getRecentRoots();
+          setRecentRoots(recents);
+        }
+        const target = preferredPath || findFirstDocPath(nextTree);
+        if (target) {
+          await openDocument(dir, target);
+        } else {
+          setActivePath(null);
+          setContent('');
+          setSavedContent('');
+          setBaseMtimeMs(null);
+          void refreshGitInfo(dir, null);
+        }
+      } catch (err) {
+        showToast(`载入文档目录失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+      }
+    },
+    [isDesktop, openDocument, refreshGitInfo, showToast]
+  );
+
+  // 初始化挂载：桌面端尝试恢复上次打开的文档目录，否则直接载入开箱即用的中文示范库
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      let lastDir: string | null = null;
+      if (isDesktop) {
+        lastDir = await docAdapter.getLastRootDir();
+      }
+      if (!cancelled) {
+        await loadWorkspaceRoot(lastDir);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktop, loadWorkspaceRoot]);
+
+  // 桌面端目录实时监听 ("doc-fs-changed")
+  useEffect(() => {
+    if (!isDesktop || !rootDir) {
+      setWatching(false);
+      return;
+    }
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+
+    void (async () => {
+      const ok = await docAdapter.watchDir(rootDir);
+      if (!disposed) setWatching(ok);
+      unlisten = await docAdapter.listenFsChanged((ev) => {
+        if (disposed) return;
+        const cur = latestStateRef.current;
+        if (cur.rootDir !== rootDir) return;
+
+        // 刷新目录树与 Git 状态
+        void docAdapter.listTree(rootDir).then((nextTree) => {
+          if (!disposed) setTree(nextTree);
+        });
+        void refreshGitInfo(rootDir, cur.activePath);
+
+        if (!cur.activePath) return;
+        const activeTouched =
+          ev.paths.length === 0 ||
+          ev.paths.some((p) => p === cur.activePath || p.endsWith(`/${cur.activePath}`));
+        if (!activeTouched) return;
+
+        void docAdapter
+          .readFile(rootDir, cur.activePath)
+          .then((latest) => {
+            if (disposed) return;
+            const nowState = latestStateRef.current;
+            if (nowState.activePath !== latest.relPath) return;
+            if (latest.content === nowState.content) {
+              setBaseMtimeMs(latest.mtimeMs);
+              setSavedContent(latest.content);
+              return;
+            }
+            if (!nowState.dirty) {
+              setContent(latest.content);
+              setSavedContent(latest.content);
+              setBaseMtimeMs(latest.mtimeMs);
+              setConflictState(null);
+              showToast('检测到外部更新，已自动同步最新内容', 'info');
+            } else {
+              setConflictState({
+                externalContent: latest.content,
+                externalMtimeMs: latest.mtimeMs,
+                message: '磁盘上的文档已被外部工具修改，当前本地有未保存草稿。'
+              });
+            }
+          })
+          .catch(() => {
+            // 文件可能刚被外部删除，忽略单次读取错误
+          });
+      });
+    })();
+
+    return () => {
+      disposed = true;
+      setWatching(false);
+      if (unlisten) unlisten();
+      void docAdapter.unwatchDir(rootDir);
+    };
+  }, [isDesktop, rootDir, refreshGitInfo, showToast]);
+
+  // 保存当前文档（含乐观并发冲突校验）
+  const handleSave = useCallback(
+    async (forceOverwrite = false) => {
+      const cur = latestStateRef.current;
+      if (!cur.activePath) return;
+      setSaving(true);
+      try {
+        const res = await docAdapter.saveFile(
+          cur.rootDir,
+          cur.activePath,
+          cur.content,
+          forceOverwrite ? null : cur.baseMtimeMs
+        );
+        if (res.conflict) {
+          let extContent = res.currentContent;
+          let extMtime = res.currentMtimeMs ?? Date.now();
+          if (extContent === undefined) {
+            try {
+              const latest = await docAdapter.readFile(cur.rootDir, cur.activePath);
+              extContent = latest.content;
+              extMtime = latest.mtimeMs;
+            } catch {
+              extContent = cur.savedContent;
+            }
+          }
+          setConflictState({
+            externalContent: extContent,
+            externalMtimeMs: extMtime,
+            message: res.message || '保存时检测到文件已被外部更新，请选择载入最新版本或用草稿覆盖。'
+          });
+          showToast('检测到外部写入冲突，请在顶部提示条确认处理方式', 'error');
+          return;
+        }
+        setSavedContent(cur.content);
+        setBaseMtimeMs(res.mtimeMs);
+        setConflictState(null);
+        showToast('文档已保存', 'success');
+        void refreshGitInfo(cur.rootDir, cur.activePath);
+        if (cur.isTypstFile) {
+          void handleCompileTypst(cur.rootDir, cur.activePath);
+        }
+      } catch (err) {
+        showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [handleCompileTypst, refreshGitInfo, showToast]
+  );
+
+  // SVG 实时原文连线绘制（经 requestAnimationFrame 节流）
+  const redrawLinesNow = useCallback(() => {
+    const svg = svgRef.current;
+    const stage = stageRef.current;
+    if (!svg || !stage) return;
+
+    if (viewMode !== 'reading' || !notesPanelOpen || isTypstFile) {
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      return;
+    }
+
+    const panelEl = notesPanelScrollRef.current;
+    if (!panelEl) {
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      return;
+    }
+
+    const cardsById = new Map<string, HTMLElement>();
+    panelEl.querySelectorAll<HTMLElement>('[data-note-card-id]').forEach((card) => {
+      const id = card.dataset.noteCardId;
+      if (id) cardsById.set(id, card);
+    });
+
+    const anchors: NoteLineAnchor[] = [];
+    for (const note of notes) {
+      const card = cardsById.get(note.id);
+      if (!card) continue;
+      const marks = anchorsRef.current.marksByNoteId.get(note.id);
+      if (marks && marks.length > 0) {
+        anchors.push({ id: note.id, kind: note.kind, marks, card });
+        continue;
+      }
+      const posEl = anchorsRef.current.positionAnchorByNoteId.get(note.id);
+      if (posEl) {
+        anchors.push({ id: note.id, kind: note.kind, marks: [posEl], card, position: true });
+      }
+    }
+
+    const viewport = readingScrollRef.current?.getBoundingClientRect() ?? null;
+    drawNoteLines(svg, stage, anchors, panelEl, {
+      bufferPx: 40,
+      viewport,
+      activeNoteId,
+      hoveredNoteId,
+      showAllLines
+    });
+  }, [activeNoteId, hoveredNoteId, isTypstFile, notes, notesPanelOpen, showAllLines, viewMode]);
+
+  const redrawLinesNowRef = useRef(redrawLinesNow);
+  redrawLinesNowRef.current = redrawLinesNow;
+
+  const scheduleRedrawLines = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      redrawLinesNowRef.current();
+    });
+  }, []);
+
+  useEffect(() => {
+    redrawLinesNow();
+    scheduleRedrawLines();
+  }, [redrawLinesNow, scheduleRedrawLines, sidebarOpen, outlineOpen, notesPanelOpen, viewMode, notes, activeNoteId, hoveredNoteId, showAllLines]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
+    const handleViewportAdapt = () => {
+      if (window.innerWidth < 1260) {
+        setOutlineOpen(false);
+      }
+      if (window.innerWidth < 1020) {
+        setSidebarOpen(false);
+      }
+      scheduleRedrawLines();
+    };
+    const ro = new ResizeObserver(() => scheduleRedrawLines());
+    ro.observe(stage);
+    window.addEventListener('resize', handleViewportAdapt);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', handleViewportAdapt);
+    };
+  }, [scheduleRedrawLines]);
+
+  // 严格作用域限定的快捷键（绝不串页、不与工作台切换弹窗或全局设置冲突）
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const studio = useStudioStore.getState();
+      if (studio.activeWorkspace !== 'doc' || studio.switcherOpen || studio.studioSettingsOpen) {
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === 's') {
+        e.preventDefault();
+        void handleSave(false);
+      } else if (key === 'f') {
+        e.preventDefault();
+        setFindOpen(true);
+      } else if (key === 'b') {
+        // 富文本编辑焦点内将 Ctrl+B 留给 Tiptap 加粗
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl?.closest('.ProseMirror')) return;
+        e.preventDefault();
+        setSidebarOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSave]);
+
+  // 批注纯逻辑写回操作
+  const applyBlockEdit = useCallback(
+    (result: { markdown?: string; error?: string }, successMsg?: string) => {
+      if ('error' in result && result.error) {
+        showToast(result.error, 'error');
+        return false;
+      }
+      if (typeof result.markdown === 'string') {
+        setContent(result.markdown);
+        if (successMsg) showToast(successMsg, 'success');
+        return true;
+      }
+      return false;
+    },
+    [showToast]
+  );
+
+  const handleCreateSelectionNote = useCallback(
+    (
+      kind: Exclude<PreviewNoteKind, 'answer'>,
+      text: string,
+      quote: string,
+      quoteOccurrence: number
+    ) => {
+      const ok = applyBlockEdit(
+        insertNoteBlock(content, { kind, text, quote, quoteOccurrence }),
+        '已写入划词批注'
+      );
+      if (ok && !notesPanelOpen) setNotesPanelOpen(true);
+    },
+    [applyBlockEdit, content, notesPanelOpen]
+  );
+
+  const handleCreateStandaloneNote = useCallback(
+    (kind: Exclude<PreviewNoteKind, 'answer'>, text: string) => {
+      applyBlockEdit(insertNoteBlock(content, { kind, text }), '已新增批注');
+    },
+    [applyBlockEdit, content]
+  );
+
+  const handleUpdateNote = useCallback(
+    (blockIndex: number, nextText: string, nextKind: PreviewNoteKind) => {
+      applyBlockEdit(
+        updateBlock(content, blockIndex, { text: nextText, kind: nextKind }),
+        '批注已更新'
+      );
+    },
+    [applyBlockEdit, content]
+  );
+
+  const handleDeleteNote = useCallback(
+    (blockIndex: number) => {
+      applyBlockEdit(deleteBlock(content, blockIndex), '批注已删除');
+    },
+    [applyBlockEdit, content]
+  );
+
+  const handleAppendReply = useCallback(
+    (blockIndex: number, text: string) => {
+      applyBlockEdit(appendReply(content, blockIndex, text), '已追加回复');
+    },
+    [applyBlockEdit, content]
+  );
+
+  const handleToggleReplyAccepted = useCallback(
+    (blockIndex: number, replyIndex: number) => {
+      applyBlockEdit(toggleReplyAccepted(content, blockIndex, replyIndex));
+    },
+    [applyBlockEdit, content]
+  );
+
+  const handleReplaceQuote = useCallback(
+    (blockIndex: number, replacement: string, quoteOccurrence: number, markReplyIndex?: number) => {
+      applyBlockEdit(
+        replaceQuoteInDocument(content, blockIndex, replacement, {
+          quoteOccurrence,
+          markReplyIndexAccepted: markReplyIndex
+        }),
+        '已安全替换正文原文并同步批注'
+      );
+    },
+    [applyBlockEdit, content]
+  );
+
+  // 点击批注正文高亮 -> 右侧对应卡片平滑滚入视口
+  const handleSelectNoteFromBody = useCallback((noteId: string) => {
+    setActiveNoteId(noteId);
+    setNotesPanelOpen(true);
+    window.requestAnimationFrame(() => {
+      const card = notesPanelScrollRef.current?.querySelector<HTMLElement>(
+        `[data-note-card-id="${noteId}"]`
+      );
+      card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }, []);
+
+  // 点击右侧卡片原文 -> 中央正文对应高亮或位置锚点平滑滚入视口
+  const handleJumpToQuote = useCallback(
+    (noteId: string) => {
+      if (viewMode !== 'reading') {
+        setViewMode('reading');
+      }
+      window.requestAnimationFrame(() => {
+        const marks = anchorsRef.current.marksByNoteId.get(noteId);
+        const targetEl = marks?.[0] ?? anchorsRef.current.positionAnchorByNoteId.get(noteId);
+        targetEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        scheduleRedrawLines();
+      });
+    },
+    [scheduleRedrawLines, viewMode]
+  );
+
+  // 点击大纲标题 -> 精准滚动定位
+  const handleJumpToHeading = useCallback(
+    (line: number) => {
+      setActiveHeadingLine(line);
+      if (viewMode === 'reading') {
+        const el = readingScrollRef.current?.querySelector<HTMLElement>(`[data-heading-line="${line}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (viewMode === 'source') {
+        setSourceJumpLine(line);
+        window.setTimeout(() => setSourceJumpLine(null), 150);
+      } else {
+        const headingEntry = headings.find((h) => h.line === line);
+        if (headingEntry) {
+          const allH = Array.from(
+            document.querySelectorAll<HTMLElement>('.ws-doc .ProseMirror h1, .ws-doc .ProseMirror h2, .ws-doc .ProseMirror h3')
+          );
+          const hit = allH.find((el) => (el.textContent ?? '').trim() === headingEntry.text);
+          hit?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    },
+    [headings, viewMode]
+  );
+
+  // 查找替换动作
+  const handleReplaceCurrent = useCallback(() => {
+    if (!currentFindRange) return;
+    const next =
+      content.slice(0, currentFindRange.start) + replaceText + content.slice(currentFindRange.end);
+    setContent(next);
+  }, [content, currentFindRange, replaceText]);
+
+  const handleReplaceAll = useCallback(() => {
+    if (!findQuery || findMatches.length === 0) return;
+    let out = '';
+    let cursor = 0;
+    for (const m of findMatches) {
+      out += content.slice(cursor, m.start) + replaceText;
+      cursor = m.end;
+    }
+    out += content.slice(cursor);
+    setContent(out);
+    showToast(`已替换全部 ${findMatches.length} 处匹配`, 'success');
+  }, [content, findMatches, findQuery, replaceText, showToast]);
+
+  // 导出动作
+  const handleExportPlaceholderMd = useCallback(() => {
+    const base = activePath ? stripExt(activePath) : 'document';
+    const out = placeholderImages(content);
+    triggerBrowserDownload(`${base}-placeholder.md`, out, 'text/markdown;charset=utf-8');
+    showToast(`已导出 ${base}-placeholder.md`, 'success');
+  }, [activePath, content, showToast]);
+
+  const handleExportHtml = useCallback(() => {
+    const base = activePath ? stripExt(activePath) : 'document';
+    const stripped = stripNoteBlocksForReading(content);
+    const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap);
+    const html = buildAnnotatedHtml(base, bodyHtml, notes);
+    triggerBrowserDownload(`${base}-annotated.html`, html, 'text/html;charset=utf-8');
+    showToast(`已导出自包含 HTML：${base}-annotated.html`, 'success');
+  }, [activePath, content, notes, showToast]);
+
+  const handleExportZip = useCallback(() => {
+    const base = activePath ? stripExt(activePath) : 'document';
+    const stripped = stripNoteBlocksForReading(content);
+    const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap);
+    const html = buildAnnotatedHtml(base, bodyHtml, notes);
+    const encoder = new TextEncoder();
+    const zipBytes = buildZip([
+      { name: `${base}.md`, data: encoder.encode(content) },
+      { name: `${base}-annotated.html`, data: encoder.encode(html) }
+    ]);
+    const copy = new Uint8Array(zipBytes.byteLength);
+    copy.set(zipBytes);
+    triggerBrowserDownload(`${base}-bundle.zip`, copy.buffer, 'application/zip');
+    showToast(`已导出归档包：${base}-bundle.zip`, 'success');
+  }, [activePath, content, notes, showToast]);
+
+  // 文件树 CRUD 操作
+  const handleToggleFavorite = useCallback(
+    (relPath: string) => {
+      const scopeKey = rootDir ?? '__demo__';
+      setFavorites((prev) => {
+        const next = prev.includes(relPath)
+          ? prev.filter((p) => p !== relPath)
+          : [relPath, ...prev];
+        saveFavoritePaths(scopeKey, next);
+        return next;
+      });
+    },
+    [rootDir]
+  );
+
+  const handleCreateFile = useCallback(
+    async (relPath: string, ext: 'md' | 'typ') => {
+      const title = stripExt(relPath);
+      const initialContent =
+        ext === 'typ'
+          ? `// ${title}\n#set page(paper: "a4")\n= ${title}\n\n在此开始编写 Typst 文档。\n`
+          : `# ${title}\n\n在此开始撰写文档正文。\n`;
+      try {
+        await docAdapter.createFile(rootDir, relPath, initialContent);
+        const nextTree = await docAdapter.listTree(rootDir);
+        setTree(nextTree);
+        await openDocument(rootDir, relPath);
+        showToast(`已新建文档 ${relPath}`, 'success');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), 'error');
+      }
+    },
+    [openDocument, rootDir, showToast]
+  );
+
+  const handleRenameFile = useCallback(
+    async (oldRelPath: string, newRelPath: string) => {
+      try {
+        const nextRel = await docAdapter.renameFile(rootDir, oldRelPath, newRelPath);
+        const nextTree = await docAdapter.listTree(rootDir);
+        setTree(nextTree);
+        if (activePath === oldRelPath) {
+          setActivePath(nextRel);
+        }
+        if (favorites.includes(oldRelPath)) {
+          const scopeKey = rootDir ?? '__demo__';
+          const nextFav = favorites.map((p) => (p === oldRelPath ? nextRel : p));
+          setFavorites(nextFav);
+          saveFavoritePaths(scopeKey, nextFav);
+        }
+        showToast(`已重命名为 ${nextRel}`, 'success');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), 'error');
+      }
+    },
+    [activePath, favorites, rootDir, showToast]
+  );
+
+  const handleDeleteFile = useCallback(
+    async (relPath: string) => {
+      try {
+        await docAdapter.deleteFile(rootDir, relPath);
+        const nextTree = await docAdapter.listTree(rootDir);
+        setTree(nextTree);
+        if (activePath === relPath) {
+          const fallback = findFirstDocPath(nextTree);
+          if (fallback) {
+            await openDocument(rootDir, fallback);
+          } else {
+            setActivePath(null);
+            setContent('');
+            setSavedContent('');
+            setBaseMtimeMs(null);
+          }
+        }
+        showToast(`已删除文档 ${relPath}`, 'info');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), 'error');
+      }
+    },
+    [activePath, openDocument, rootDir, showToast]
+  );
+
+  // 目录绑定操作
+  const handleSelectRootDir = useCallback(async () => {
+    const picked = await docAdapter.selectRootDir();
+    if (picked) {
+      await loadWorkspaceRoot(picked);
+      showToast('已切换本地文档目录', 'success');
+    }
+  }, [loadWorkspaceRoot, showToast]);
+
+  const handleRemoveRecentRoot = useCallback(
+    async (dirPath: string) => {
+      const next = await docAdapter.removeRecentRoot(dirPath);
+      setRecentRoots(next);
+    },
+    []
+  );
+
+  const handleOpenExplorer = useCallback(async () => {
+    if (!rootDir) return;
+    try {
+      await docAdapter.openInExplorer(rootDir);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), 'error');
+    }
+  }, [rootDir, showToast]);
+
+  const handleResetDemo = useCallback(async () => {
+    docAdapter.resetDemoVault();
+    await loadWorkspaceRoot(null);
+    showToast('已重置内置示范文档库', 'success');
+  }, [loadWorkspaceRoot, showToast]);
+
+  // 粘贴/上传图片资产
+  const handleSaveAsset = useCallback(
+    async (filename: string, base64Data: string) => {
+      const res = await docAdapter.saveAsset(rootDir, filename, base64Data);
+      showToast(rootDir ? `图片已保存至 ${res.assetPath}` : '图片已内联插入示范文档', 'success');
+      return { assetPath: res.assetPath, previewUrl: res.previewUrl };
+    },
+    [rootDir, showToast]
+  );
+
+  // Git 历史抽屉操作
+  const handleGitCommit = useCallback(
+    async (message: string) => {
+      try {
+        if (dirty && activePath) {
+          await handleSave(false);
+        }
+        const res = await docAdapter.gitCommit(rootDir, message);
+        showToast(res.message, res.ok ? 'success' : 'error');
+        await refreshGitInfo(rootDir, activePath);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), 'error');
+      }
+    },
+    [activePath, dirty, handleSave, refreshGitInfo, rootDir, showToast]
+  );
+
+  const handleGitRestore = useCallback(
+    async (commitHash: string) => {
+      if (!activePath) return;
+      try {
+        const restored = await docAdapter.gitRestoreFile(rootDir, activePath, commitHash);
+        setContent(restored.content);
+        setSavedContent(restored.content);
+        setBaseMtimeMs(restored.mtimeMs);
+        setConflictState(null);
+        showToast(`已将 ${activePath} 恢复至版本 ${commitHash.slice(0, 7)}`, 'success');
+        await refreshGitInfo(rootDir, activePath);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), 'error');
+      }
+    },
+    [activePath, refreshGitInfo, rootDir, showToast]
+  );
+
+  const handleAnchorsReady = useCallback(
+    (snapshot: ReadingAnchorSnapshot) => {
+      anchorsRef.current = snapshot;
+      setQuoteFoundByNoteId(snapshot.quoteFoundByNoteId);
+      scheduleRedrawLines();
+    },
+    [scheduleRedrawLines]
+  );
 
   return (
-    <div className="ws-doc h-full w-full flex flex-col overflow-hidden" style={{ backgroundColor: 'var(--koka-bg-canvas)', color: 'var(--koka-text-main)' }}>
-      <header
-        className="h-12 shrink-0 px-3 border-b flex items-center justify-between gap-2"
-        style={{ backgroundColor: 'var(--koka-bg-surface)', borderColor: 'var(--koka-border)' }}
-      >
-        <div className="flex items-center gap-2.5">
-          <StudioCornerTrigger />
-          <div className="h-4 w-px" style={{ backgroundColor: 'var(--koka-border-strong)' }} />
-          <img
-            src={meta.icon}
-            alt={meta.title}
-            className="w-6 h-6 rounded-md bg-white p-0.5 border border-slate-300 dark:border-slate-600"
+    <div className="ws-doc h-full w-full flex flex-col overflow-hidden relative">
+      {/* 顶栏（h-12） */}
+      <DocTopBar
+        rootDir={rootDir}
+        recentRoots={recentRoots}
+        isDesktop={isDesktop}
+        isTypstFile={isTypstFile}
+        viewMode={viewMode}
+        onChangeViewMode={setViewMode}
+        dirty={dirty}
+        saving={saving}
+        noteCount={notes.length}
+        sidebarOpen={sidebarOpen}
+        outlineOpen={outlineOpen}
+        notesPanelOpen={notesPanelOpen}
+        gitDrawerOpen={gitDrawerOpen}
+        findOpen={findOpen}
+        gitStatus={gitStatus}
+        onToggleSidebar={() => setSidebarOpen((p) => !p)}
+        onToggleOutline={() => setOutlineOpen((p) => !p)}
+        onToggleNotesPanel={() => setNotesPanelOpen((p) => !p)}
+        onToggleGitDrawer={() => {
+          setGitDrawerOpen((prev) => {
+            const next = !prev;
+            if (next) void refreshGitInfo(rootDir, activePath);
+            return next;
+          });
+        }}
+        onToggleFind={() => setFindOpen((p) => !p)}
+        onSave={() => void handleSave(false)}
+        onSelectRootDir={() => void handleSelectRootDir()}
+        onSwitchRootDir={(dir) => void loadWorkspaceRoot(dir)}
+        onRemoveRecentRoot={(dir) => void handleRemoveRecentRoot(dir)}
+        onOpenExplorer={() => void handleOpenExplorer()}
+        onSwitchToDemo={() => void loadWorkspaceRoot(null)}
+        onResetDemo={() => void handleResetDemo()}
+        onExportPlaceholderMd={handleExportPlaceholderMd}
+        onExportHtml={handleExportHtml}
+        onExportZip={handleExportZip}
+      />
+
+      {/* 四栏主工作区 */}
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+        {/* 第一栏：左侧文件树 */}
+        {sidebarOpen && (
+          <DocFileTree
+            tree={tree}
+            activePath={activePath}
+            dirtyPath={dirty ? activePath : null}
+            favorites={favorites}
+            onSelectFile={(relPath) => void openDocument(rootDir, relPath)}
+            onToggleFavorite={handleToggleFavorite}
+            onCreateFile={handleCreateFile}
+            onRenameFile={handleRenameFile}
+            onDeleteFile={handleDeleteFile}
           />
-          <span className="text-xs font-bold">{meta.title}</span>
-          <span className="text-[11px] hidden sm:inline" style={{ color: 'var(--koka-text-muted)' }}>
-            {meta.subtitle}
-          </span>
+        )}
+
+        {/* 第二栏：可折叠 H1–H3 大纲竖条 */}
+        {outlineOpen && !isTypstFile && (
+          <DocOutlinePane
+            headings={headings}
+            notes={notes}
+            activeHeadingLine={activeHeadingLine}
+            onJumpToHeading={handleJumpToHeading}
+            onClose={() => setOutlineOpen(false)}
+          />
+        )}
+
+        {/* 第三栏（正文）+ 第四栏（右侧批注协作栏）+ 跨栏 SVG 贝塞尔连线层 */}
+        <div ref={stageRef} className="flex-1 min-w-0 flex overflow-hidden relative">
+          {/* 中央文档区（第三栏） */}
+          <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
+            {/* 乐观并发冲突非阻塞提示条 */}
+            {conflictState && (
+              <div className="px-4 py-2 border-b border-amber-500/45 bg-amber-500/12 flex items-center justify-between gap-3 text-xs shrink-0">
+                <div className="flex items-center gap-2 min-w-0 text-amber-300">
+                  <ShieldAlert className="w-4 h-4 shrink-0 text-amber-400" />
+                  <span className="truncate">{conflictState.message}</span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContent(conflictState.externalContent);
+                      setSavedContent(conflictState.externalContent);
+                      setBaseMtimeMs(conflictState.externalMtimeMs);
+                      setConflictState(null);
+                      showToast('已载入外部最新版本', 'info');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500 text-slate-950 font-semibold cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>载入外部最新</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSave(true)}
+                    className="px-2.5 py-1 rounded-md border border-amber-400/60 text-amber-200 hover:bg-amber-500/20 font-medium cursor-pointer"
+                  >
+                    保留草稿覆盖
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 顶部非遮挡查找替换浮条 */}
+            {findOpen && (
+              <DocFindBar
+                query={findQuery}
+                replaceText={replaceText}
+                caseSensitive={findCaseSensitive}
+                matchCount={findMatches.length}
+                currentMatchIndex={
+                  findMatches.length > 0
+                    ? ((currentFindIndex % findMatches.length) + findMatches.length) % findMatches.length
+                    : 0
+                }
+                onChangeQuery={(q) => {
+                  setFindQuery(q);
+                  setCurrentFindIndex(0);
+                }}
+                onChangeReplaceText={setReplaceText}
+                onToggleCaseSensitive={() => setFindCaseSensitive((p) => !p)}
+                onPrev={() => setCurrentFindIndex((i) => i - 1)}
+                onNext={() => setCurrentFindIndex((i) => i + 1)}
+                onReplaceCurrent={handleReplaceCurrent}
+                onReplaceAll={handleReplaceAll}
+                onClose={() => setFindOpen(false)}
+              />
+            )}
+
+            {/* 主体文档视图切换 */}
+            {!activePath ? (
+              <div className="flex-1 flex items-center justify-center p-8 text-xs opacity-65">
+                请从左侧文件树选择文档，或点击「新建」创建第一篇 Markdown / Typst 文档。
+              </div>
+            ) : isTypstFile ? (
+              <DocTypstView
+                relPath={activePath}
+                content={content}
+                compiling={typstCompiling}
+                result={typstResult}
+                onChange={setContent}
+                onCompile={() => void handleCompileTypst(rootDir, activePath)}
+              />
+            ) : viewMode === 'reading' ? (
+              <DocReadingView
+                markdown={content}
+                notes={notes}
+                activeNoteId={activeNoteId}
+                hoveredNoteId={hoveredNoteId}
+                findQuery={findOpen ? findQuery : ''}
+                findCaseSensitive={findCaseSensitive}
+                currentFindIndex={currentFindIndex}
+                scrollContainerRef={readingScrollRef}
+                onSelectNote={handleSelectNoteFromBody}
+                onHoverNote={setHoveredNoteId}
+                onAnchorsReady={handleAnchorsReady}
+                onActiveHeadingChange={setActiveHeadingLine}
+                onScrollLayout={scheduleRedrawLines}
+                onCreateSelectionNote={handleCreateSelectionNote}
+              />
+            ) : viewMode === 'rich' ? (
+              <DocRichEditor
+                markdown={content}
+                onChange={setContent}
+                onSaveAsset={handleSaveAsset}
+                onInsertQuickNote={(kind) =>
+                  handleCreateStandaloneNote(kind, `请在此填写${kind === 'question' ? '问题' : kind === 'disagreement' ? '分歧说明' : '提示内容'}`)
+                }
+              />
+            ) : (
+              <DocSourceEditor
+                value={content}
+                onChange={setContent}
+                highlightRange={findOpen ? currentFindRange : null}
+                jumpToLine={sourceJumpLine}
+              />
+            )}
+          </main>
+
+          {/* 第四栏：右侧批注协作栏（w-[340px]） */}
+          {!isTypstFile && notesPanelOpen && (
+            <DocNotesPanel
+              notes={notes}
+              headings={headings}
+              activeNoteId={activeNoteId}
+              hoveredNoteId={hoveredNoteId}
+              showAllLines={showAllLines}
+              quoteFoundByNoteId={quoteFoundByNoteId}
+              panelScrollRef={notesPanelScrollRef}
+              onToggleShowAllLines={() => setShowAllLines((p) => !p)}
+              onSelectNote={setActiveNoteId}
+              onHoverNote={setHoveredNoteId}
+              onJumpToQuote={handleJumpToQuote}
+              onCreateStandaloneNote={handleCreateStandaloneNote}
+              onUpdateNote={handleUpdateNote}
+              onDeleteNote={handleDeleteNote}
+              onAppendReply={handleAppendReply}
+              onToggleReplyAccepted={handleToggleReplyAccepted}
+              onReplaceQuote={handleReplaceQuote}
+              onScrollLayout={scheduleRedrawLines}
+            />
+          )}
+
+          {/* SVG 实时原文贝塞尔连线层（覆盖中央正文与右侧批注栏之间） */}
+          <svg
+            ref={svgRef}
+            data-testid="doc-note-lines-svg"
+            aria-hidden="true"
+            className="koka-note-svg pointer-events-none absolute inset-0 z-20 overflow-visible"
+          />
         </div>
+      </div>
 
-        <button
-          type="button"
-          onClick={() => openStudioSettings('workspaces')}
-          className="p-1.5 rounded-lg border hover:bg-slate-500/10 cursor-pointer"
-          style={{ borderColor: 'var(--koka-border-strong)' }}
-          title="打开全局设置"
-        >
-          <Settings className="w-3.5 h-3.5" />
-        </button>
-      </header>
+      {/* Git 历史侧滑抽屉 */}
+      {gitDrawerOpen && (
+        <DocGitDrawer
+          activePath={activePath}
+          status={gitStatus}
+          commits={gitCommits}
+          loading={gitLoading}
+          onRefresh={() => void refreshGitInfo(rootDir, activePath)}
+          onCommit={handleGitCommit}
+          onRestoreFile={handleGitRestore}
+          onClose={() => setGitDrawerOpen(false)}
+        />
+      )}
 
-      <main className="flex-1 flex items-center justify-center p-6">
+      {/* 底部实时字数与协作状态栏 */}
+      <DocStatusBar
+        activePath={activePath}
+        stats={wordStats}
+        noteCount={notes.length}
+        dirty={dirty}
+        watching={watching}
+        isDemoMode={!rootDir}
+        gitStatus={gitStatus}
+      />
+
+      {/* 非阻塞轻量操作提示 */}
+      {toast && (
         <div
-          className="max-w-md w-full rounded-2xl border p-6 text-center space-y-4 shadow-xl"
-          style={{ backgroundColor: 'var(--koka-bg-surface)', borderColor: 'var(--koka-border-strong)' }}
+          key={toast.id}
+          className="absolute bottom-10 right-4 z-50 inline-flex items-center gap-2 px-3 py-2 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur"
+          style={{
+            backgroundColor: 'var(--koka-bg-elevated)',
+            borderColor:
+              toast.tone === 'error'
+                ? 'rgba(244, 63, 94, 0.6)'
+                : toast.tone === 'success'
+                  ? 'rgba(16, 185, 129, 0.55)'
+                  : 'var(--koka-border-strong)',
+            color: 'var(--koka-text-main)'
+          }}
         >
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-white p-2 shadow border border-slate-200 dark:border-slate-700">
-            <img src={meta.icon} alt={meta.title} className="w-full h-full object-contain" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="text-base font-bold">{meta.title}工作台</h2>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--koka-text-muted)' }}>
-              {meta.description}
-            </p>
-          </div>
-          <div className="flex items-center justify-center gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => switchWorkspace('game')}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
-              style={{ backgroundColor: 'var(--koka-accent)' }}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>返回游戏构建</span>
-            </button>
-          </div>
+          {toast.tone === 'error' ? (
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          ) : toast.tone === 'success' ? (
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          ) : (
+            <Info className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--koka-accent-text)' }} />
+          )}
+          <span>{toast.text}</span>
         </div>
-      </main>
+      )}
     </div>
   );
 };

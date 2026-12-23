@@ -2,6 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.1 (2026-12-23)
+
+### 新增
+- **洁净室重构并上线「文档批注」工作台（`KOKA-MKEditor` 兼容 · 0 行 GPL 代码）**：
+  - **`crates/doc-engine` 与 `src-tauri` 18 项 `doc_*` 原生命令**：实现递归目录树扫描与排序、毫秒级乐观并发 `expectedMtimeMs` 冲突拦截原子保存、安全新建/重命名/删除、SHA-256 内容寻址图片落盘去重（≤ 8 MiB 白名单）、`notify` 原生目录监听（150ms 防抖推送 `"doc-fs-changed"`）、免弹窗（`CREATE_NO_WINDOW`）内置 Git 快照/历史恢复与按 `mtime` 缓存的 Typst CLI 编译预览。
+  - **四栏自适应工作台与 SVG 贝塞尔原文连线**：采用新图标 `assets/icons/mkeditor-doc.svg` 与 `game-canvas` 统一工程视觉风格（消费 `--koka-*` 可替换主题引擎），整合左侧文件树（收藏/过滤/新建/重命名/删除）、可折叠 H1–H3 大纲竖条、中央三态视图（批注阅读 / Tiptap v3 所见即所得富文本 / Markdown 源码 + Typst 分栏预览）与右侧 340px 批注协作栏。
+  - **100% 兼容原有批注语法与工作流**：支持正文内嵌 `❓ 问题`、`⁉️ 分歧`、`💬 回答`、`[!TIP]`/`💡 提示`、`🖍️`/`❝ 旧批注`、`Agent:` 前缀、`原文：…` 同文序号锚定、`✅` 采纳回复线程、划词悬浮批注工具条、原文高亮与实时 SVG 五色贝塞尔连线、一键安全替换原文、图片占位 MD / 自包含 HTML / 零依赖 ZIP 导出及中英文字数统计。
+- **性能与 UX 优先原则升级**：
+  - 将 Rust 发布配置调整为 `opt-level = 3` 性能优先档，不以牺牲执行速度或交互体验换取体积压缩；为四栏文档工作台引入视口自适应防挤压收放逻辑。
+
+### 修复
+- **React StrictMode 下 SVG 连线 `rAF` 锁死修复**：修复 `DocWorkspace` 卸载清理取消 `requestAnimationFrame` 时未重置 `rafIdRef.current = null` 导致连线不重绘的问题，改为立即重绘叠加 `rAF` 节流，保障宽/窄屏下连线 0 延迟丝滑呈现。
+
+### 测试与验证
+- 前端 Vitest 提升至 **15 文件 / 90 项单测全绿**（新增 `tests/doc/` 31 项批注、块编辑、导出与字数统计单测）；Vite 6 生产构建 0 错误。
+- Rust `cargo test --workspace` 提升至 **45 / 45 项单测全绿**（新增 `doc-engine` 11 项、协议与 `doc_watcher` 过滤单测）；`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `node scripts/verify-clean.mjs` 合规校验通过（两段式版本 `v1.1`、0 行 `mdhouse` GPL 引用、无 AI 水印）；`ego-browser` 在 `1440×900` 实机核验四栏布局、原文高亮、五色 SVG 贝塞尔连线、Tiptap v3 富文本编辑态及切回「游戏构建」双页保活全部通过。
+
 ## v1.0 (2026-12-23)
 
 ### 新增

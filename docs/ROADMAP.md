@@ -1,6 +1,7 @@
 # KOKAStudio 分阶段实施路线图与防上下文淹没手册 (ROADMAP)
 
 > 版本规范：严格执行**两段式版本号（逢 10 进 1）**：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`，严禁出现 `v1.0.0`、`1.11.0` 等多段版本号。
+> 工程原则：**性能与 UX 绝对优先**（不为了缩体积而削减体验或降级编译优化，Rust 发布档采用 `opt-level = 3`，完整保留本地高质量排版、丝滑动画与实时监听）。
 > 同步纪律：每完成一个版本里程碑，必须运行自动化测试 + `node scripts/verify-clean.mjs` 合规校验 + `ego-browser` 界面实机自验证，确认 `version.json`、`CHANGELOG.md`、`docs/WORKLOG.md` 全部写入后再执行 `git commit` 与 `git push`。
 
 ---

@@ -4,6 +4,24 @@
 
 ---
 
+## 2026-12-23 — `v1.1` 文档批注工作台洁净室重构与性能优先升级
+
+- **原则更新**：按用户要求确立「性能与 UX 优先（不为了缩体积而缩体积）」，调整根 `Cargo.toml` 发布配置为 `opt-level = 3`，同步更新 `AGENTS.md` 与 `docs/ROADMAP.md`。
+- **洁净室交付清单（0 行 `mdhouse` GPL 代码）**：
+  - Rust 引擎：`crates/doc-engine`（目录树/乐观并发 `mtime` 保存/内容寻址图片/原生 Git/Typst 缓存）+ `crates/studio-protocol` 9 个文档协议类型 + `src-tauri/src/doc_watcher.rs`（`notify` 150ms 防抖实时监听）与 18 个 `doc_*` 命令。
+  - 前端工作台：`src/shared/editor/wordCount.ts` + `src/workspaces/doc/`（四栏自适应工作台、三态视图、划词悬浮批注、SVG 五色贝塞尔连线、内置示范库）+ `tests/doc/` 31 项单测。
+- **实机验证发现与当场修复**：
+  1. `ego-browser` 窄屏实测发现四栏固定展开在 `<1040px` 视口挤压正文，已升级为响应式自适应展开与 `w-[300px] xl:w-[340px]` 右栏，确保任何窗口尺寸正文宽敞可读。
+  2. `ego-browser` 实测抓出 React StrictMode 下 `cancelAnimationFrame` 未清空 `rafIdRef.current` 导致 SVG 连线被锁死的隐蔽 Bug，修复后实测 3 条贝塞尔连线丝滑渲染。
+- **自验证记录**：
+  - `npm test`：15 files / 90 tests passed。
+  - `npm run build`：Vite 6 生产构建 0 错误。
+  - `cargo test --workspace`：45 tests passed；`cargo clippy --workspace --all-targets -- -D warnings`：0 warnings。
+  - `npm run verify:clean`：`v1.1` 合规通过。
+  - `ego-browser` `1440×900` 实机截图核验通过。
+
+---
+
 ## 2026-12-23 — `v1.0` 底座与「游戏构建」工作台交付验收
 
 - **源项目同步快照（严格只读）**：

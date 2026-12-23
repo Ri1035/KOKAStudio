@@ -226,6 +226,100 @@ pub struct AgentBridgeCommand {
     pub content: String,
 }
 
+// ==================== 文档批注工作台协议结构 ====================
+
+/// 文档批注工作台最近打开根目录条目。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocRootEntry {
+    pub path: String,
+    pub name: String,
+    pub opened_at_ms: u128,
+}
+
+/// 文档批注工作台目录树节点（目录与 `.md` / `.markdown` / `.typ` 文件）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocTreeNode {
+    pub rel_path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub ext: Option<String>,
+    pub mtime_ms: u64,
+    pub size_bytes: u64,
+    pub children: Vec<DocTreeNode>,
+}
+
+/// 文档批注工作台单文件读取结果。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocFileContent {
+    pub rel_path: String,
+    pub content: String,
+    pub mtime_ms: u64,
+    pub size_bytes: u64,
+}
+
+/// 文档原子保存结果（含乐观并发 mtime 冲突检测回执）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocSaveResult {
+    pub saved: bool,
+    pub conflict: bool,
+    pub mtime_ms: u64,
+    pub disk_content: Option<String>,
+}
+
+/// 文档图片资源内容寻址落盘回执。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocSaveAssetResult {
+    pub asset_path: String,
+    pub full_path: String,
+    pub sha256_prefix: String,
+}
+
+/// 文档根目录 Git 仓库状态摘要。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocGitStatus {
+    pub git_available: bool,
+    pub is_repo: bool,
+    pub branch: Option<String>,
+    pub dirty_count: usize,
+    pub changed_files: Vec<String>,
+}
+
+/// 文档根目录 Git 提交记录条目。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocGitCommitEntry {
+    pub hash: String,
+    pub short_hash: String,
+    pub message: String,
+    pub date: String,
+    pub author: String,
+}
+
+/// Typst 文档按需编译与缓存结果。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocTypstCompileResult {
+    pub ok: bool,
+    pub typst_available: bool,
+    pub pdf_base64: Option<String>,
+    pub error: Option<String>,
+    pub cached: bool,
+}
+
+/// 文档根目录文件监听去抖聚合变更事件载荷（发射至 `"doc-fs-changed"`）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocFsChangedEvent {
+    pub root_dir: String,
+    pub changed_paths: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,5 +379,94 @@ mod tests {
         assert_eq!(snap_val["fileName"], "170000__init.json");
         assert_eq!(snap_val["createdAtMs"], 170000);
         assert_eq!(snap_val["sizeBytes"], 512);
+    }
+
+    #[test]
+    fn doc_protocol_structs_serialize_to_camel_case() {
+        let root = DocRootEntry {
+            path: "C:/docs".to_string(),
+            name: "docs".to_string(),
+            opened_at_ms: 1700000000,
+        };
+        let root_val = serde_json::to_value(&root).unwrap();
+        assert_eq!(root_val["openedAtMs"], 1700000000);
+
+        let node = DocTreeNode {
+            rel_path: "notes/ch1.md".to_string(),
+            name: "ch1.md".to_string(),
+            is_dir: false,
+            ext: Some("md".to_string()),
+            mtime_ms: 123456,
+            size_bytes: 42,
+            children: Vec::new(),
+        };
+        let node_val = serde_json::to_value(&node).unwrap();
+        assert_eq!(node_val["relPath"], "notes/ch1.md");
+        assert_eq!(node_val["isDir"], false);
+        assert_eq!(node_val["mtimeMs"], 123456);
+        assert_eq!(node_val["sizeBytes"], 42);
+
+        let save = DocSaveResult {
+            saved: false,
+            conflict: true,
+            mtime_ms: 999,
+            disk_content: Some("disk".to_string()),
+        };
+        let save_val = serde_json::to_value(&save).unwrap();
+        assert_eq!(save_val["diskContent"], "disk");
+        assert_eq!(save_val["mtimeMs"], 999);
+
+        let asset = DocSaveAssetResult {
+            asset_path: "assets/12345678-pic.png".to_string(),
+            full_path: "C:/docs/assets/12345678-pic.png".to_string(),
+            sha256_prefix: "12345678".to_string(),
+        };
+        let asset_val = serde_json::to_value(&asset).unwrap();
+        assert_eq!(asset_val["assetPath"], "assets/12345678-pic.png");
+        assert_eq!(asset_val["fullPath"], "C:/docs/assets/12345678-pic.png");
+        assert_eq!(asset_val["sha256Prefix"], "12345678");
+
+        let git = DocGitStatus {
+            git_available: true,
+            is_repo: true,
+            branch: Some("main".to_string()),
+            dirty_count: 1,
+            changed_files: vec!["notes/ch1.md".to_string()],
+        };
+        let git_val = serde_json::to_value(&git).unwrap();
+        assert_eq!(git_val["gitAvailable"], true);
+        assert_eq!(git_val["isRepo"], true);
+        assert_eq!(git_val["dirtyCount"], 1);
+        assert_eq!(git_val["changedFiles"][0], "notes/ch1.md");
+
+        let commit = DocGitCommitEntry {
+            hash: "abcdef123456".to_string(),
+            short_hash: "abcdef1".to_string(),
+            message: "init".to_string(),
+            date: "2026-01-01T00:00:00Z".to_string(),
+            author: "KOKA".to_string(),
+        };
+        let commit_val = serde_json::to_value(&commit).unwrap();
+        assert_eq!(commit_val["shortHash"], "abcdef1");
+
+        let typst = DocTypstCompileResult {
+            ok: true,
+            typst_available: true,
+            pdf_base64: Some("JVBERi0=".to_string()),
+            error: None,
+            cached: true,
+        };
+        let typst_val = serde_json::to_value(&typst).unwrap();
+        assert_eq!(typst_val["typstAvailable"], true);
+        assert_eq!(typst_val["pdfBase64"], "JVBERi0=");
+        assert_eq!(typst_val["cached"], true);
+
+        let evt = DocFsChangedEvent {
+            root_dir: "C:/docs".to_string(),
+            changed_paths: vec!["notes/ch1.md".to_string()],
+        };
+        let evt_val = serde_json::to_value(&evt).unwrap();
+        assert_eq!(evt_val["rootDir"], "C:/docs");
+        assert_eq!(evt_val["changedPaths"][0], "notes/ch1.md");
     }
 }

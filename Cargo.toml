@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 authors = ["KOKA <koka2996978242@outlook.com>"]
 license = "MIT"
@@ -26,6 +26,7 @@ ed25519-dalek = { version = "2.1", features = ["std"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2", "stream", "gzip"] }
 futures-util = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "process", "io-util", "net"] }
+notify = "6.1"
 studio-protocol = { path = "crates/studio-protocol" }
 studio-license = { path = "crates/studio-license" }
 studio-core = { path = "crates/studio-core" }
@@ -33,18 +34,17 @@ game-engine = { path = "crates/game-engine" }
 doc-engine = { path = "crates/doc-engine" }
 novel-engine = { path = "crates/novel-engine" }
 
-# 日常增量打包验证档（Thin LTO 快速编译）
+# 日常增量打包验证档（Thin LTO 快速编译 + 性能优先）
 [profile.dev-release]
 inherits = "release"
-opt-level = "s"
+opt-level = 2
 lto = "thin"
 codegen-units = 16
 strip = true
 
-# 正式对外发行档（全量 LTO 极致体积压缩）
+# 正式对外发行档（极致运行性能与 UX 响应优先）
 [profile.release]
-opt-level = "s"
-lto = true
-codegen-units = 1
-panic = "abort"
+opt-level = 3
+lto = "thin"
+codegen-units = 4
 strip = true

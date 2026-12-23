@@ -1,3 +1,12 @@
+mod doc_watcher;
+
+use doc_engine::{
+    compile_typst_file, create_doc_file, delete_doc_file, get_last_doc_root,
+    get_recent_doc_roots, git_commit, git_log, git_restore_file, git_status, list_doc_tree,
+    normalize_root_display_path, read_doc_file, record_doc_root, remove_recent_doc_root,
+    rename_doc_file, restore_authorized_doc_roots, save_doc_asset, save_doc_file, TypstCache,
+};
+use doc_watcher::DocWatcherState;
 use game_engine::{
     build_picked_engine_table_file, complete_agent_bridge_cmd, get_last_project_dir_in_dir,
     get_recent_projects_in_dir, init_agent_bridge_dir, list_snapshots_in_dir,
@@ -25,9 +34,10 @@ use studio_license::{
     load_license_status_from_dir, DEFAULT_PUBLIC_KEY_BYTES,
 };
 use studio_protocol::{
-    AgentBridgeCommand, AiSettings, ChatMessage, ExportResult, ImportedMarkdownFile,
-    LicenseStatus, PickedEngineTableFile, RecentProjectEntry, SaveAssetResult, SnapshotEntry,
-    StudioShellSettings,
+    AgentBridgeCommand, AiSettings, ChatMessage, DocFileContent, DocGitCommitEntry, DocGitStatus,
+    DocRootEntry, DocSaveAssetResult, DocSaveResult, DocTreeNode, DocTypstCompileResult,
+    ExportResult, ImportedMarkdownFile, LicenseStatus, PickedEngineTableFile, RecentProjectEntry,
+    SaveAssetResult, SnapshotEntry, StudioShellSettings,
 };
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -589,6 +599,233 @@ fn game_complete_agent_bridge_command(
     complete_agent_bridge_cmd(&auth.ensure(&dir_path)?, &file_name, &result_json)
 }
 
+// ==================== doc_* 文档批注工作台命令 ====================
+
+#[tauri::command]
+async fn doc_select_root_dir(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("选择文档批注根目录")
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder.map(|f| f.to_string()));
+        });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("打开文档目录选择框失败: {e}"))?;
+
+    if let Some(dir) = picked {
+        let normalized = normalize_root_display_path(&dir);
+        let path = PathBuf::from(&normalized);
+        if path.is_dir() {
+            auth.authorize(&path);
+            allow_project_scope(&app, &path)?;
+            if let Ok(cfg_dir) = app_config_dir_path(&app) {
+                let _ = record_doc_root(&cfg_dir, &normalized);
+            }
+        }
+        return Ok(Some(normalized));
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+fn doc_get_last_root_dir(app: AppHandle, auth: State<'_, AuthorizedDirs>) -> Option<String> {
+    let cfg_dir = app_config_dir_path(&app).ok()?;
+    let dir = get_last_doc_root(&cfg_dir, auth.inner())?;
+    let _ = allow_project_scope(&app, Path::new(&dir));
+    Some(dir)
+}
+
+#[tauri::command]
+fn doc_get_recent_roots(app: AppHandle, auth: State<'_, AuthorizedDirs>) -> Vec<DocRootEntry> {
+    let Ok(cfg_dir) = app_config_dir_path(&app) else {
+        return Vec::new();
+    };
+    let entries = get_recent_doc_roots(&cfg_dir, auth.inner());
+    for entry in &entries {
+        let _ = allow_project_scope(&app, Path::new(&entry.path));
+    }
+    entries
+}
+
+#[tauri::command]
+fn doc_remove_recent_root(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Vec<DocRootEntry>, String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    remove_recent_doc_root(&cfg_dir, auth.inner(), &dir_path)
+}
+
+#[tauri::command]
+fn doc_list_tree(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+) -> Result<Vec<DocTreeNode>, String> {
+    let root = auth.ensure(&root_dir)?;
+    allow_project_scope(&app, &root)?;
+    list_doc_tree(&root)
+}
+
+#[tauri::command]
+fn doc_read_file(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    rel_path: String,
+) -> Result<DocFileContent, String> {
+    let root = auth.ensure(&root_dir)?;
+    read_doc_file(&root, &rel_path)
+}
+
+#[tauri::command]
+fn doc_save_file(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    rel_path: String,
+    content: String,
+    expected_mtime_ms: Option<u64>,
+) -> Result<DocSaveResult, String> {
+    let root = auth.ensure(&root_dir)?;
+    save_doc_file(&root, &rel_path, &content, expected_mtime_ms)
+}
+
+#[tauri::command]
+fn doc_create_file(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    rel_path: String,
+    initial_content: String,
+) -> Result<DocFileContent, String> {
+    let root = auth.ensure(&root_dir)?;
+    create_doc_file(&root, &rel_path, &initial_content)
+}
+
+#[tauri::command]
+fn doc_rename_file(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    old_rel_path: String,
+    new_rel_path: String,
+) -> Result<String, String> {
+    let root = auth.ensure(&root_dir)?;
+    rename_doc_file(&root, &old_rel_path, &new_rel_path)
+}
+
+#[tauri::command]
+fn doc_delete_file(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    rel_path: String,
+) -> Result<(), String> {
+    let root = auth.ensure(&root_dir)?;
+    delete_doc_file(&root, &rel_path)
+}
+
+#[tauri::command]
+fn doc_save_asset(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    filename: String,
+    base64_data: String,
+) -> Result<DocSaveAssetResult, String> {
+    let root = auth.ensure(&root_dir)?;
+    let res = save_doc_asset(&root, &filename, &base64_data)?;
+    allow_project_scope(&app, &root)?;
+    Ok(res)
+}
+
+#[tauri::command]
+fn doc_watch_dir(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    watcher_state: State<'_, DocWatcherState>,
+    root_dir: String,
+) -> Result<(), String> {
+    let root = auth.ensure(&root_dir)?;
+    allow_project_scope(&app, &root)?;
+    let normalized = normalize_root_display_path(&root_dir);
+    if let Ok(cfg_dir) = app_config_dir_path(&app) {
+        let _ = record_doc_root(&cfg_dir, &normalized);
+    }
+    watcher_state.watch(app, root, normalized)
+}
+
+#[tauri::command]
+fn doc_unwatch_dir(watcher_state: State<'_, DocWatcherState>) -> Result<(), String> {
+    watcher_state.unwatch()
+}
+
+#[tauri::command]
+async fn doc_git_status(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+) -> Result<DocGitStatus, String> {
+    let root = auth.ensure(&root_dir)?;
+    tauri::async_runtime::spawn_blocking(move || git_status(&root))
+        .await
+        .map_err(|e| format!("查询 Git 状态任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn doc_git_log(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    rel_path: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<DocGitCommitEntry>, String> {
+    let root = auth.ensure(&root_dir)?;
+    let max_entries = limit.unwrap_or(30);
+    tauri::async_runtime::spawn_blocking(move || git_log(&root, rel_path.as_deref(), max_entries))
+        .await
+        .map_err(|e| format!("读取 Git 历史任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn doc_git_commit(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    message: String,
+) -> Result<String, String> {
+    let root = auth.ensure(&root_dir)?;
+    tauri::async_runtime::spawn_blocking(move || git_commit(&root, &message))
+        .await
+        .map_err(|e| format!("执行 Git 提交任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn doc_git_restore_file(
+    auth: State<'_, AuthorizedDirs>,
+    root_dir: String,
+    commit_hash: String,
+    rel_path: String,
+) -> Result<String, String> {
+    let root = auth.ensure(&root_dir)?;
+    tauri::async_runtime::spawn_blocking(move || git_restore_file(&root, &commit_hash, &rel_path))
+        .await
+        .map_err(|e| format!("读取 Git 历史版本任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn doc_typst_compile(
+    auth: State<'_, AuthorizedDirs>,
+    typst_cache: State<'_, TypstCache>,
+    root_dir: String,
+    rel_path: String,
+) -> Result<DocTypstCompileResult, String> {
+    let root = auth.ensure(&root_dir)?;
+    let cache = typst_cache.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || compile_typst_file(&root, &rel_path, &cache))
+        .await
+        .map_err(|e| format!("执行 Typst 编译任务异常: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = (
@@ -610,10 +847,13 @@ pub fn run() {
         .manage(runtime_state)
         .manage(tray_state)
         .manage(AuthorizedDirs::default())
+        .manage(DocWatcherState::default())
+        .manage(TypstCache::default())
         .setup(|app| {
             let initial_close_to_tray = if let Ok(cfg_dir) = app_config_dir_path(app.handle()) {
                 let auth_state = app.state::<AuthorizedDirs>();
                 restore_authorized_paths_from_settings(&cfg_dir, auth_state.inner());
+                restore_authorized_doc_roots(&cfg_dir, auth_state.inner());
                 load_studio_settings_from_dir(&cfg_dir).close_to_tray
             } else {
                 true
@@ -664,7 +904,13 @@ pub fn run() {
             }
 
             let mut tray_builder = TrayIconBuilder::with_id("koka-studio-main-tray")
-                .tooltip("KOKAStudio v1.0（点击打开主窗口）")
+                .tooltip(concat!(
+                    "KOKAStudio v",
+                    env!("CARGO_PKG_VERSION_MAJOR"),
+                    ".",
+                    env!("CARGO_PKG_VERSION_MINOR"),
+                    "（点击打开主窗口）"
+                ))
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, event| match event {
@@ -772,7 +1018,25 @@ pub fn run() {
             game_init_agent_bridge,
             game_write_agent_bridge_state,
             game_poll_agent_bridge_inbox,
-            game_complete_agent_bridge_command
+            game_complete_agent_bridge_command,
+            doc_select_root_dir,
+            doc_get_last_root_dir,
+            doc_get_recent_roots,
+            doc_remove_recent_root,
+            doc_list_tree,
+            doc_read_file,
+            doc_save_file,
+            doc_create_file,
+            doc_rename_file,
+            doc_delete_file,
+            doc_save_asset,
+            doc_watch_dir,
+            doc_unwatch_dir,
+            doc_git_status,
+            doc_git_log,
+            doc_git_commit,
+            doc_git_restore_file,
+            doc_typst_compile
         ])
         .run(tauri::generate_context!())
         .expect("error while running KOKAStudio v1.0 application");

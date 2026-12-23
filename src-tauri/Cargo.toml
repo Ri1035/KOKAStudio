@@ -23,6 +23,7 @@ doc-engine.workspace = true
 novel-engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+notify.workspace = true
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
