@@ -4,6 +4,22 @@
 
 ---
 
+## 2026-12-24 — `v1.6` 全局选字与退出屏障根治 + 游戏构建主题全穿透交付
+
+- **背景与专项体检**：对照三个只读源仓库并结合 `ego-browser` 实机交互巡检，形成 [docs/UX-PARITY-AUDIT.md](UX-PARITY-AUDIT.md)，按 `v1.6` → `v1.8` 分阶段推进原型还原与 UX 精磨。
+- **核心修复与优化**：
+  - 移除 `index.html` 全局 `body.select-none`，恢复三工作台正文划词与选字；
+  - 新建 `src/shared/shell/quitBarrier.ts` 集中管理三工作台退出与托盘落盘，消除游戏与小说抢先退出竞态；
+  - 修复 `studioStore.hydrateFromBackend()` 启动期覆盖用户手动切页竞态；
+  - 打通 `.ws-game` 对 `--koka-*` 语义主题的全容器穿透（画布/侧栏/检查器/状态栏/Controls/MiniMap）、明确「画布与项目设置」认知、升级 `ContextMenu` 实测宽高防视口裁切。
+- **自验证记录**：
+  - `npm test`：133 files / 998 tests passed；`tsc --noEmit` & `npm run build`：0 errors。
+  - `cargo test --workspace`：133 tests passed；`cargo clippy --workspace --all-targets -- -D warnings`：0 warnings。
+  - `npm run verify:clean`：`v1.6` 合规通过。
+  - `ego-browser` 实机核验：`bodyUserSelect: "auto"`、`docProseSelect: "auto"`、`gamec-warm` 暖岩纸感穿透至游戏侧栏/状态栏/ReactFlow 画布、`画布与项目设置` 标题清晰区分。
+
+---
+
 ## 2026-12-23 — `v1.5` Ed25519 离线买断闭环、独立轻量 Axum 激活后端与正式桌面打包收官
 
 - **核心交付**：

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   CheckSquare,
   ClipboardPaste,
@@ -86,6 +86,27 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onDeleteEdge
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [coords, setCoords] = useState<{ left: number; top: number }>(() => ({
+    left: Math.max(8, Math.min(target.screenX, window.innerWidth - 224)),
+    top: Math.max(8, Math.min(target.screenY, window.innerHeight - 360))
+  }));
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const width = el.offsetWidth || 216;
+    const height = el.offsetHeight || 320;
+    const margin = 8;
+    const nextLeft =
+      target.screenX + width + margin > window.innerWidth
+        ? Math.max(margin, target.screenX - width)
+        : Math.max(margin, target.screenX);
+    const nextTop =
+      target.screenY + height + margin > window.innerHeight
+        ? Math.max(margin, window.innerHeight - height - margin)
+        : Math.max(margin, target.screenY);
+    setCoords({ left: nextLeft, top: nextTop });
+  }, [target]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -97,20 +118,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     return () => window.removeEventListener('mousedown', onPointerDown);
   }, [onClose]);
 
-  const left = Math.min(target.screenX, Math.max(8, window.innerWidth - 220));
-  const top = Math.min(target.screenY, Math.max(8, window.innerHeight - 360));
-
   const itemCls =
-    'w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center gap-2 hover:bg-indigo-500/15 text-slate-700 dark:text-slate-200 transition-colors';
+    'w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center gap-2 hover:bg-indigo-500/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer';
   const dangerCls =
-    'w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center gap-2 hover:bg-red-500/15 text-red-600 dark:text-red-400 font-medium transition-colors';
+    'w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center gap-2 hover:bg-red-500/15 text-red-600 dark:text-red-400 font-medium transition-colors cursor-pointer';
 
   return (
     <div
       ref={menuRef}
-      style={{ left, top }}
+      style={{ left: coords.left, top: coords.top }}
       onContextMenu={e => e.preventDefault()}
-      className="fixed z-50 w-52 rounded-xl bg-white/95 dark:bg-[#161b22]/95 backdrop-blur border border-slate-300 dark:border-slate-700 shadow-2xl p-1.5 space-y-0.5"
+      className="fixed z-50 w-52 max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl koka-game-floating backdrop-blur border shadow-2xl p-1.5 space-y-0.5 select-none"
     >
       {target.kind === 'pane' && (
         <>

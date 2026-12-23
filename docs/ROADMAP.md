@@ -99,3 +99,30 @@
   - 桌面端 Workspace + `server/license-server` 全套 Rust 测试 + 前端全套单测 100% 通过，0 Clippy 警告，0 GPL 依赖；
   - `npm run tauri:build` 正式打包成功并归档两段式命名安装包至 `release/`；
   - `ego-browser` 全链路终检与 `npm run verify:clean` 通过，推送 `v1.5` 标签至 GitHub。
+
+---
+
+## 4. 原型交互深度还原与 UX 体验精磨阶段（`v1.6` → `v1.8`）
+
+详细问题清单与源码/实机定位证据见 [docs/UX-PARITY-AUDIT.md](UX-PARITY-AUDIT.md)。
+
+### `v1.6` — 全局选字/退出屏障根治 + 「游戏构建」主题全穿透与交互打磨
+
+- **交付目标**：
+  1. 移除 `index.html` 的全局 `body.select-none`，全面恢复文档批注划词、编辑器拖选与只读文本选字能力。
+  2. 建立三工作台统一退出落盘屏障（`src/shared/shell/quitBarrier.ts`）与 `studioStore` 启动防拉回竞态保护。
+  3. 深度打通游戏构建工作台的 `--koka-*` 可替换主题穿透（侧栏、检查器、状态栏、画布背景与节点卡片统一换肤）、统一「画布与项目设置」认知与主题双向同步、增强右键菜单视口边界防裁切。
+
+### `v1.7` — 「文档批注（`KOKA-MKEditor`）」原型交互深度还原
+
+- **交付目标**：
+  1. 修复 `DocRichEditor` 下划线失效、粘贴图片闭包 Bug，补齐拖拽图片落盘 `assets/`、Excel/WPS 制表符粘贴转表格、表内操作工具条与编辑态右键插批注/转为批注。
+  2. 还原 2 秒防抖自动保存 + 切文档/退出落盘保护、`Ctrl+E` 阅读/编辑丝滑互切、三态 SVG 连线（当前/全部/关闭，默认「当前」）及编辑态批注双向定位。
+  3. 还原右侧批注栏分块视图（H2/H1/平铺）、只看无原文、一键复制批注 Markdown 清单、侧栏/正文编号独立开关、回复并替换（`⇄`）、同节排序（↑/↓）、收起侧栏右下角「显示批注 N」悬浮胶囊、整宽切换与独立字数统计浮窗。
+
+### `v1.8` — 「小说创作（`WOC-Studio-Ri`）」串键/弹窗根治 + 全量终检与正式打包
+
+- **交付目标**：
+  1. 为小说工作台全部 20+ 处全局键盘与 `paste` 监听器补齐 `isNovelInteractionActive()` 门控，杜绝跨页抢 `Ctrl+K` / `Ctrl+F` / `Ctrl+V`。
+  2. 修复 `DialogContent` 压窄 `SettingsDialog` 为 384px 的布局 Bug、`RelationGraph` 脱离 `#overlay-root` 的 Portal 泄露与 `FullscreenViewer`/`ImageCropper` 清除 `body.overflow` 副作用，接入统一 `quitBarrier`。
+  3. 全链路 `ego-browser` 实机终检 + `opt-level = 3` 性能优先正式桌面安装包构建（`release/KOKAStudio_v1.8_x64-setup.exe`）并推送至 GitHub。

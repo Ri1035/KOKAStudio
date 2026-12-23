@@ -2,6 +2,24 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.6 (2026-12-24)
+
+### 修复与体验优化
+- **根治全局文本选择阻断 Bug**：移除 [index.html](index.html) `<body>` 上硬编码的全局 `select-none`，改由各顶栏/工具条按需声明，全面恢复「文档批注」正文划词批注、Tiptap 富文本拖选、「小说创作」正文选字以及全部只读区域文字复制能力。
+- **三工作台统一退出与托盘落盘屏障（[quitBarrier.ts](src/shared/shell/quitBarrier.ts)）**：
+  - 由 [App.tsx](src/App.tsx) 唯一接管 `window-hidden-to-tray` 与 `app-quit-requested` 事件，并行等待所有已注册工作台完成落盘（带 2.8 秒超时熔断保护）后再统一调用一次 `core_quit_app`，彻底根治游戏工作台先保存完毕抢先退出导致文档/小说未落盘丢稿的竞态隐患。
+  - 修复 [studioStore.ts](src/shared/shell/studioStore.ts) 启动异步回水（`hydrateFromBackend`）覆盖用户已主动切换工作台的拉回竞态，并为全局 `Alt+1/2/3/W` 快捷键增加 IME 输入法组合态保护。
+- **「游戏构建」主题全穿透与交互细节精磨**：
+  - 在 [main.css](src/styles/main.css) 与游戏核心容器落地 `--koka-*` 语义穿透（画布背景、左右侧栏、属性检查器、底部状态栏、Controls 与 MiniMap），切换「深海青」「暖岩纸感」或用户自定义 JSON 主题时全界面和谐一致。
+  - 区分游戏顶栏齿轮与弹窗标题为「画布与项目设置」并实时同步全局托盘开关，消除与「KOKAStudio 全局设置」的入口混淆。
+  - 升级画布 [ContextMenu.tsx](src/workspaces/game/components/ContextMenu.tsx) 动态测量实际菜单宽高，靠近视口右/下边缘时自动翻转防裁切。
+- **外置专项整改计划文档**：新增 [docs/UX-PARITY-AUDIT.md](docs/UX-PARITY-AUDIT.md) 并同步更新 [docs/ROADMAP.md](docs/ROADMAP.md) 的 `v1.6` → `v1.8` 原型还原路线图。
+
+### 测试与验证
+- 前端 Vitest 提升至 **133 文件 / 998 项单测全绿**（新增 [quitBarrierAndStore.test.ts](tests/shell/quitBarrierAndStore.test.ts) 4 项）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust `cargo test --workspace` **133 / 133 项单测全绿**，`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `node scripts/verify-clean.mjs` 合规通过；`ego-browser` 实机验收全应用选字恢复、暖岩纸感主题穿透至游戏左右侧栏/画布/状态栏与设置区分全部通过。
+
 ## v1.5 (2026-12-23)
 
 ### 新增

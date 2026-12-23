@@ -1295,7 +1295,7 @@ const CanvasWorkspace: React.FC = () => {
                   type="button"
                   onClick={handleToggleLeftSidebar}
                   title="展开左侧栏 (Ctrl+B)"
-                  className="w-7 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] hover:bg-indigo-500/10 flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400"
+                  className="w-7 shrink-0 border-r koka-game-panel hover:bg-indigo-500/10 flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400 cursor-pointer"
                 >
                   <PanelLeftOpen className="w-3.5 h-3.5" />
                 </button>
@@ -1567,7 +1567,7 @@ const CanvasWorkspace: React.FC = () => {
               {prefs.sidebarRightOpen ? (
                 <section
                   style={{ width: clampedRightWidth }}
-                  className="relative shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col min-h-0"
+                  className="relative shrink-0 border-l koka-game-panel flex flex-col min-h-0"
                 >
                   <div
                     role="separator"
@@ -1718,7 +1718,7 @@ const CanvasWorkspace: React.FC = () => {
                   type="button"
                   onClick={handleToggleRightSidebar}
                   title="展开右侧栏 (Ctrl+\)"
-                  className="w-7 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] hover:bg-indigo-500/10 flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400"
+                  className="w-7 shrink-0 border-l koka-game-panel hover:bg-indigo-500/10 flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400 cursor-pointer"
                 >
                   <PanelRightOpen className="w-3.5 h-3.5" />
                 </button>

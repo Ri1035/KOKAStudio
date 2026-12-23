@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useStudioAiStore } from '@studio/shared/ai/studioAiStore';
+import { flushAndQuitDesktop } from '@studio/shared/shell/quitBarrier';
 import { fsAdapter, isUsableProject } from '../adapters/fsAdapter';
 import { AGENT_BRIDGE_PROTOCOL_MD } from '../services/agentBridge';
 import {
@@ -438,7 +439,7 @@ export function useProjectIO({
 
   const handleQuitApp = useCallback(async () => {
     await flushSaveNow();
-    await fsAdapter.quitApp();
+    await flushAndQuitDesktop();
   }, [flushSaveNow]);
 
   return {

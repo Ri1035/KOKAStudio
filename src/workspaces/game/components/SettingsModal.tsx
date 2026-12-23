@@ -76,6 +76,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onNotify,
   onClose
 }) => {
+  const studioCloseToTray = useStudioStore(s => s.closeToTray);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [promptCopied, setPromptCopied] = useState(false);
   const [errorVersion, setErrorVersion] = useState(0);
@@ -126,12 +127,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         className="w-full max-w-2xl rounded-2xl bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        style={{
+          backgroundColor: 'var(--koka-bg-surface)',
+          borderColor: 'var(--koka-border-strong)',
+          color: 'var(--koka-text-main)'
+        }}
         onClick={e => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+        <div
+          className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0"
+          style={{ borderColor: 'var(--koka-border)' }}
+        >
           <div className="flex items-center gap-2">
             <Settings className="w-4 h-4 text-indigo-400" />
-            <h3 className="text-sm font-bold">全局设置</h3>
+            <h3 className="text-sm font-bold">画布与项目设置</h3>
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
               {APP_VERSION}
             </span>
@@ -223,18 +232,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const next = !prefs.closeToTray;
+                        const next = !studioCloseToTray;
                         onUpdatePrefs({ closeToTray: next });
                         useStudioStore.getState().setCloseToTray(next);
                         onNotify(next ? '已开启：关闭窗口时隐藏到系统托盘运行' : '已关闭：关闭窗口时将直接退出程序');
                       }}
                       className={`px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
-                        prefs.closeToTray
+                        studioCloseToTray
                           ? 'bg-indigo-600 text-white'
                           : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      {prefs.closeToTray ? '已开启' : '已关闭'}
+                      {studioCloseToTray ? '已开启' : '已关闭'}
                     </button>
                     {onQuitApp && (
                       <button

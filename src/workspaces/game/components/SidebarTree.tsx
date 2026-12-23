@@ -46,7 +46,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   };
 
   return (
-    <aside className="w-56 xl:w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex flex-col overflow-hidden">
+    <aside className="w-56 xl:w-64 shrink-0 border-r koka-game-panel flex flex-col overflow-hidden select-none">
       {/* Multi-canvas directory tree */}
       <div className="p-3 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center justify-between mb-2">

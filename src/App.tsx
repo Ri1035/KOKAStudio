@@ -10,6 +10,7 @@ import {
 } from './shared/constants';
 import { StudioSettingsModal } from './shared/shell/StudioSettingsModal';
 import { WorkspaceSwitcherModal } from './shared/shell/WorkspaceSwitcherModal';
+import { flushAllWorkspaces, flushAndQuitDesktop } from './shared/shell/quitBarrier';
 import { useStudioStore } from './shared/shell/studioStore';
 import { useStudioAiStore } from './shared/ai/studioAiStore';
 import { useIpWorkspaceStore } from './shared/workspace-link/ipWorkspaceStore';
@@ -62,6 +63,7 @@ export const App: React.FC = () => {
   // 全局工作台快捷键：Alt+W 打开切换页，Alt+1/2/3 秒切三个工作台，Ctrl+, 打开全局设置
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         const key = e.key.toLowerCase();
         if (key === 'w') {
@@ -86,25 +88,47 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [switcherOpen, setSwitcherOpen, switchWorkspace, openStudioSettings]);
 
-  // 监听桌面端系统托盘右键菜单切页事件
+  // 监听桌面端系统托盘事件：切页、隐藏至托盘联合落盘、以及三工作台统一退出落盘屏障
   useEffect(() => {
     if (!isTauri()) return;
     let disposed = false;
-    let unlistenFn: (() => void) | null = null;
-    void listen<string>('studio-switch-workspace', event => {
-      if (!disposed && isValidWorkspaceId(event.payload)) {
-        switchWorkspace(event.payload);
-      }
-    }).then(fn => {
-      if (disposed) {
-        fn();
-      } else {
-        unlistenFn = fn;
-      }
-    });
+    const unlisteners: Array<() => void> = [];
+    const track = (p: Promise<() => void>) => {
+      void p
+        .then(fn => {
+          if (disposed) fn();
+          else unlisteners.push(fn);
+        })
+        .catch(() => {});
+    };
+
+    track(
+      listen<string>('studio-switch-workspace', event => {
+        if (!disposed && isValidWorkspaceId(event.payload)) {
+          switchWorkspace(event.payload);
+        }
+      })
+    );
+
+    track(
+      listen('window-hidden-to-tray', () => {
+        if (!disposed) {
+          void flushAllWorkspaces(2800);
+        }
+      })
+    );
+
+    track(
+      listen('app-quit-requested', () => {
+        if (!disposed) {
+          void flushAndQuitDesktop(2800);
+        }
+      })
+    );
+
     return () => {
       disposed = true;
-      if (unlistenFn) unlistenFn();
+      unlisteners.forEach(fn => fn());
     };
   }, [switchWorkspace]);
 

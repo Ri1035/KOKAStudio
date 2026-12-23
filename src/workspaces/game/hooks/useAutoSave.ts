@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { registerWorkspaceFlushHandler } from '@studio/shared/shell/quitBarrier';
 import { fsAdapter } from '../adapters/fsAdapter';
 import { useProjectStore } from '../store/useProjectStore';
 import type { ProjectData } from '../types/schema';
@@ -126,7 +127,7 @@ export function useAutoSave({
     }
   }, [markSaved, projectDir, showToast]);
 
-  // Flush pending edits immediately when hiding to tray or losing window focus
+  // 注册至三工作台统一退出与托盘落盘屏障，并在窗口失焦时及时落盘
   useEffect(() => {
     const onBlur = () => {
       if (autoSaveEnabled && useProjectStore.getState().dirty) {
@@ -135,38 +136,15 @@ export function useAutoSave({
     };
     window.addEventListener('blur', onBlur);
 
-    let disposed = false;
-    const unlisteners: Array<() => void> = [];
-    const track = (p: Promise<() => void>) => {
-      void p.then(fn => {
-        if (disposed) fn();
-        else unlisteners.push(fn);
-      });
-    };
-    track(
-      fsAdapter.listenDesktopEvent('window-hidden-to-tray', () => {
-        if (useProjectStore.getState().dirty) {
-          void persistNow();
-        }
-      })
-    );
-    // 托盘「完全退出」或关闭窗口退出时：先落盘再退出（后端 4 秒兜底强制退出）
-    track(
-      fsAdapter.listenDesktopEvent('app-quit-requested', () => {
-        void (async () => {
-          try {
-            await persistNow();
-          } finally {
-            await fsAdapter.quitApp();
-          }
-        })();
-      })
-    );
+    const unregisterFlush = registerWorkspaceFlushHandler('game', async () => {
+      if (useProjectStore.getState().dirty) {
+        await persistNow();
+      }
+    });
 
     return () => {
-      disposed = true;
       window.removeEventListener('blur', onBlur);
-      unlisteners.forEach(fn => fn());
+      unregisterFlush();
     };
   }, [autoSaveEnabled, persistNow]);
 

@@ -1,9 +1,8 @@
 "use client"
 
 import { useState, useCallback, useEffect, type ReactNode } from "react"
-import { invoke } from "@tauri-apps/api/core"
-import { listen } from "@tauri-apps/api/event"
 import { useStudioStore } from "@studio/shared/shell/studioStore"
+import { registerWorkspaceFlushHandler } from "@studio/shared/shell/quitBarrier"
 import { isNovelInteractionActive } from "@/lib/studio-bridge"
 import { getNovelThemeRoot } from "@/lib/theme/root"
 import { MenuBar } from "@/components/layout/MenuBar"
@@ -40,7 +39,6 @@ import { useBackButton } from "@/lib/useBackButton"
 import { runSaveBarrier } from "@/lib/save-barrier"
 import { reportSaveBarrierFailures } from "@/lib/save-feedback"
 import { currentStatus } from "@/lib/vault/vault-persist"
-import { isTauri } from "@/lib/env"
 import { syncAgentHttpVault } from "@/lib/agent-http/bridge"
 import { getChromiumVersion, isBelowTargetVersion, isHarmonyOS, getHarmonyOSVersion, isSafeAreaEnvAvailable, estimateSafeAreaInsets, getSafeAreaBottomCorrection, isMobilePlatform } from "@/lib/browser-compat"
 import { toast } from 'sonner'
@@ -168,47 +166,13 @@ function AppShellChrome({ settings, children }: { settings: ReturnType<typeof us
   }, [status])
 
   /**
-   * 与 KOKAStudio 宿主托盘与优雅退出协议对接：
-   * - 不再劫持全局 `onCloseRequested`（由 KOKAStudio 宿主统一管理最小化到托盘 / 退出流程）
-   * - 收到 `window-hidden-to-tray` 或 `app-quit-requested` 时自动执行保存屏障确保草稿落盘
+   * 接入 KOKAStudio 三工作台统一托盘与优雅退出落盘屏障：
+   * - 不再单独监听或抢先调用 `core_quit_app`，由宿主统一并行等待所有已挂载工作台保存完毕后再退出。
    */
   useEffect(() => {
-    if (!isTauri()) return
-    let disposed = false
-    const unlisteners: Array<() => void> = []
-
-    const track = (promise: Promise<() => void>) => {
-      void promise.then((fn) => {
-        if (disposed) fn()
-        else unlisteners.push(fn)
-      }).catch(() => {})
-    }
-
-    track(
-      listen('window-hidden-to-tray', () => {
-        void runSaveBarrier().catch(() => {})
-      }),
-    )
-
-    track(
-      listen('app-quit-requested', () => {
-        void (async () => {
-          try {
-            await runSaveBarrier()
-          } finally {
-            // 若游戏工作台未曾挂载，则由小说工作台在落盘后收尾退出
-            if (!useStudioStore.getState().visitedWorkspaces.game) {
-              await invoke('core_quit_app').catch(() => {})
-            }
-          }
-        })()
-      }),
-    )
-
-    return () => {
-      disposed = true
-      for (const unlisten of unlisteners) unlisten()
-    }
+    return registerWorkspaceFlushHandler('novel', async () => {
+      await runSaveBarrier()
+    })
   }, [])
 
   // 外壳容器**不写底色**：chrome 的底色由 globals.css 的

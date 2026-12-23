@@ -419,7 +419,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   const warnCount = issues.filter(i => i.severity === 'warn').length;
 
   return (
-    <footer className="h-6 shrink-0 px-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 relative">
+    <footer className="h-6 shrink-0 px-3 border-t koka-game-panel flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 relative select-none">
       <div className="flex items-center gap-3 font-mono">
         <span>节点地图-KOKA {APP_VERSION}</span>
         <span>画布 {project.canvases.length}</span>

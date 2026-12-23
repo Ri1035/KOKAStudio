@@ -129,7 +129,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
   return (
     <header
-      className="h-12 shrink-0 px-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex items-center justify-between gap-2 relative z-30"
+      className="h-12 shrink-0 px-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161b22] flex items-center justify-between gap-2 relative z-30 select-none"
       style={{
         backgroundColor: 'var(--koka-bg-surface)',
         borderColor: 'var(--koka-border)'
@@ -520,8 +520,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={onOpenSettings}
           className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-          title="全局设置（托盘 / 红线保护 / Agent 协作 / 崩溃备份 / 快捷键）"
-          aria-label="全局设置"
+          title="画布与项目设置（红线保护 / Agent 协作 / 快照 / 快捷键）"
+          aria-label="画布与项目设置"
         >
           <Settings className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
         </button>

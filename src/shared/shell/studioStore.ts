@@ -75,6 +75,7 @@ export type StudioSettingsSection = 'workspaces' | 'themes' | 'ai' | 'tray_licen
 
 interface StudioShellState {
   hydrated: boolean;
+  userSwitchedWorkspace: boolean;
   activeWorkspace: WorkspaceId;
   defaultWorkspace: WorkspaceId;
   visitedWorkspaces: Record<WorkspaceId, boolean>;
@@ -108,6 +109,7 @@ applyThemeToDocument(initialResolvedTheme);
 
 export const useStudioStore = create<StudioShellState>((set, get) => ({
   hydrated: false,
+  userSwitchedWorkspace: false,
   activeWorkspace: initialLocal.defaultWorkspace,
   defaultWorkspace: initialLocal.defaultWorkspace,
   visitedWorkspaces: {
@@ -156,19 +158,23 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
           closeToTray
         });
 
-        set(state => ({
-          hydrated: true,
-          activeWorkspace: defWs,
-          defaultWorkspace: defWs,
-          visitedWorkspaces: {
-            ...state.visitedWorkspaces,
-            [defWs]: true
-          },
-          themeId: resolved.id,
-          colorMode: resolved.mode,
-          customThemes: customList,
-          closeToTray
-        }));
+        set(state => {
+          // 若用户在启动异步回水前已经主动切换过工作台，绝不强行拉回默认启动页
+          const nextActive = state.userSwitchedWorkspace ? state.activeWorkspace : defWs;
+          return {
+            hydrated: true,
+            activeWorkspace: nextActive,
+            defaultWorkspace: defWs,
+            visitedWorkspaces: {
+              ...state.visitedWorkspaces,
+              [nextActive]: true
+            },
+            themeId: resolved.id,
+            colorMode: resolved.mode,
+            customThemes: customList,
+            closeToTray
+          };
+        });
         return;
       }
     } catch {
@@ -180,6 +186,7 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
   switchWorkspace: (id) => {
     if (!isValidWorkspaceId(id)) return;
     set(state => ({
+      userSwitchedWorkspace: true,
       activeWorkspace: id,
       visitedWorkspaces: {
         ...state.visitedWorkspaces,
