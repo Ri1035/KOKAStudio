@@ -1,0 +1,16 @@
+[package]
+name = "doc-engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KOKAStudio 文档批注工作台核心引擎（洁净室架构骨架）"
+
+[dependencies]
+studio-protocol.workspace = true
+studio-core.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

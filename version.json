@@ -1,0 +1,11 @@
+{
+  "name": "KOKAStudio",
+  "version": "v1.0",
+  "released": "2026-12-23",
+  "defaultWorkspace": "game",
+  "baselines": {
+    "gameCanvas": "v3.0",
+    "kokaMkEditor": "v6.8",
+    "wocStudioRi": "v6.2"
+  }
+}

@@ -1,0 +1,142 @@
+import React, { Suspense, lazy, useEffect } from 'react';
+import { isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import {
+  STUDIO_NAME,
+  STUDIO_VERSION,
+  WORKSPACE_MAP,
+  isValidWorkspaceId
+} from './shared/constants';
+import { StudioSettingsModal } from './shared/shell/StudioSettingsModal';
+import { WorkspaceSwitcherModal } from './shared/shell/WorkspaceSwitcherModal';
+import { useStudioStore } from './shared/shell/studioStore';
+
+const GameWorkspace = lazy(() => import('./workspaces/game/App'));
+const DocWorkspace = lazy(() => import('./workspaces/doc/DocWorkspace'));
+const NovelWorkspace = lazy(() => import('./workspaces/novel/NovelWorkspace'));
+
+const WorkspaceLoadingFallback: React.FC<{ label: string }> = ({ label }) => (
+  <div
+    className="h-full w-full flex items-center justify-center text-xs font-medium"
+    style={{ backgroundColor: 'var(--koka-bg-canvas)', color: 'var(--koka-text-muted)' }}
+  >
+    正在载入「{label}」工作台...
+  </div>
+);
+
+export const App: React.FC = () => {
+  const activeWorkspace = useStudioStore(s => s.activeWorkspace);
+  const visitedWorkspaces = useStudioStore(s => s.visitedWorkspaces);
+  const switcherOpen = useStudioStore(s => s.switcherOpen);
+  const hydrateFromBackend = useStudioStore(s => s.hydrateFromBackend);
+  const switchWorkspace = useStudioStore(s => s.switchWorkspace);
+  const setSwitcherOpen = useStudioStore(s => s.setSwitcherOpen);
+  const openStudioSettings = useStudioStore(s => s.openStudioSettings);
+
+  useEffect(() => {
+    void hydrateFromBackend();
+  }, [hydrateFromBackend]);
+
+  // 同步文档标题为两段式版本与当前激活工作台
+  useEffect(() => {
+    const meta = WORKSPACE_MAP[activeWorkspace];
+    document.title = `${STUDIO_NAME} ${STUDIO_VERSION} · ${meta.title}`;
+  }, [activeWorkspace]);
+
+  // 全局工作台快捷键：Alt+W 打开切换页，Alt+1/2/3 秒切三个工作台，Ctrl+, 打开全局设置
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'w') {
+          e.preventDefault();
+          setSwitcherOpen(!switcherOpen);
+        } else if (key === '1') {
+          e.preventDefault();
+          switchWorkspace('game');
+        } else if (key === '2') {
+          e.preventDefault();
+          switchWorkspace('doc');
+        } else if (key === '3') {
+          e.preventDefault();
+          switchWorkspace('novel');
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        openStudioSettings('workspaces');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [switcherOpen, setSwitcherOpen, switchWorkspace, openStudioSettings]);
+
+  // 监听桌面端系统托盘右键菜单切页事件
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    let unlistenFn: (() => void) | null = null;
+    void listen<string>('studio-switch-workspace', event => {
+      if (!disposed && isValidWorkspaceId(event.payload)) {
+        switchWorkspace(event.payload);
+      }
+    }).then(fn => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenFn = fn;
+      }
+    });
+    return () => {
+      disposed = true;
+      if (unlistenFn) unlistenFn();
+    };
+  }, [switchWorkspace]);
+
+  return (
+    <div className="h-screen w-screen overflow-hidden relative koka-canvas-bg">
+      {/* 工作台 A：游戏构建（默认挂载并保活） */}
+      {visitedWorkspaces.game && (
+        <div
+          data-testid="workspace-pane-game"
+          className={activeWorkspace === 'game' ? 'h-full w-full' : 'hidden'}
+        >
+          <Suspense fallback={<WorkspaceLoadingFallback label="游戏构建" />}>
+            <GameWorkspace />
+          </Suspense>
+        </div>
+      )}
+
+      {/* 工作台 B：文档批注（首次进入后懒挂载并保活） */}
+      {visitedWorkspaces.doc && (
+        <div
+          data-testid="workspace-pane-doc"
+          className={activeWorkspace === 'doc' ? 'h-full w-full' : 'hidden'}
+        >
+          <Suspense fallback={<WorkspaceLoadingFallback label="文档批注" />}>
+            <DocWorkspace />
+          </Suspense>
+        </div>
+      )}
+
+      {/* 工作台 C：小说创作（首次进入后懒挂载并保活） */}
+      {visitedWorkspaces.novel && (
+        <div
+          data-testid="workspace-pane-novel"
+          className={activeWorkspace === 'novel' ? 'h-full w-full' : 'hidden'}
+        >
+          <Suspense fallback={<WorkspaceLoadingFallback label="小说创作" />}>
+            <NovelWorkspace />
+          </Suspense>
+        </div>
+      )}
+
+      {/* 左上角主图标弹出的工作台切换页面 */}
+      <WorkspaceSwitcherModal />
+
+      {/* 三合一全局设置与 UI 主题替换弹窗 */}
+      <StudioSettingsModal />
+    </div>
+  );
+};
+
+export default App;

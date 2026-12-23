@@ -1,0 +1,15 @@
+[package]
+name = "game-engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KOKAStudio 游戏构建工作台核心引擎：项目持久化、快照、引擎数据表与 Agent 信箱"
+
+[dependencies]
+studio-protocol.workspace = true
+studio-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true

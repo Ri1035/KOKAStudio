@@ -1,0 +1,16 @@
+[package]
+name = "novel-engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "KOKAStudio 小说创作工作台核心引擎（Vault 索引与导出骨架）"
+
+[dependencies]
+studio-protocol.workspace = true
+studio-core.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

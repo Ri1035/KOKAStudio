@@ -1,0 +1,808 @@
+use game_engine::{
+    build_picked_engine_table_file, complete_agent_bridge_cmd, get_last_project_dir_in_dir,
+    get_recent_projects_in_dir, init_agent_bridge_dir, list_snapshots_in_dir,
+    load_custom_templates_from_dir, poll_agent_bridge_inbox_dir, read_project_from_dir,
+    read_snapshot_in_dir, record_authorized_engine_file, record_recent_project_with_name,
+    remove_recent_project_in_dir, resolve_asset_in_dir, restore_authorized_paths_from_settings,
+    save_custom_templates_to_dir, save_last_dir, write_agent_bridge_state_file,
+    write_asset_to_dir, write_engine_table_with_backup, write_exports_to_dir,
+    write_project_with_backup, write_snapshot_to_dir,
+};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use studio_core::ai_stream::{
+    chat_completion, execute_chat_completion_stream, list_models, AiRuntimeState,
+};
+use studio_core::fs_guard::{
+    load_ai_settings_from_dir, load_studio_settings_from_dir, open_directory_in_explorer,
+    save_ai_settings_to_dir, save_studio_settings_to_dir, AuthorizedDirs,
+};
+use studio_license::{
+    activate_license_in_dir, deactivate_license_in_dir, default_dev_license_status,
+    load_license_status_from_dir, DEFAULT_PUBLIC_KEY_BYTES,
+};
+use studio_protocol::{
+    AgentBridgeCommand, AiSettings, ChatMessage, ExportResult, ImportedMarkdownFile,
+    LicenseStatus, PickedEngineTableFile, RecentProjectEntry, SaveAssetResult, SnapshotEntry,
+    StudioShellSettings,
+};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
+
+struct TrayRuntimeState {
+    close_to_tray: AtomicBool,
+    tray_toggle_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+}
+
+impl TrayRuntimeState {
+    fn new() -> Self {
+        Self {
+            close_to_tray: AtomicBool::new(true),
+            tray_toggle_item: Mutex::new(None),
+        }
+    }
+
+    fn apply_close_to_tray(&self, enabled: bool) {
+        self.close_to_tray.store(enabled, Ordering::Relaxed);
+        if let Ok(guard) = self.tray_toggle_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let _ = item.set_checked(enabled);
+            }
+        }
+    }
+}
+
+fn app_config_dir_path(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_config_dir()
+        .map_err(|e| format!("获取应用配置目录失败: {e}"))
+}
+
+fn allow_project_scope(app: &AppHandle, dir_path: &Path) -> Result<(), String> {
+    app.asset_protocol_scope()
+        .allow_directory(dir_path, true)
+        .map_err(|e| format!("注册本地资源访问权限失败: {e}"))
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// 通知前端先把未保存改动落盘再调用 `core_quit_app`；前端无响应时 4 秒后强制退出。
+fn request_graceful_quit(app: &AppHandle) {
+    if app.emit("app-quit-requested", ()).is_err() {
+        app.exit(0);
+        return;
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        handle.exit(0);
+    });
+}
+
+fn persist_close_to_tray_flag(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let cfg_dir = app_config_dir_path(app)?;
+    let mut studio_settings = load_studio_settings_from_dir(&cfg_dir);
+    studio_settings.close_to_tray = enabled;
+    save_studio_settings_to_dir(&cfg_dir, &studio_settings)
+}
+
+// ==================== core_* 共享宿主命令 ====================
+
+#[tauri::command]
+fn core_get_studio_settings(app: AppHandle) -> StudioShellSettings {
+    let Ok(cfg_dir) = app_config_dir_path(&app) else {
+        return StudioShellSettings::default();
+    };
+    load_studio_settings_from_dir(&cfg_dir)
+}
+
+#[tauri::command]
+fn core_save_studio_settings(
+    app: AppHandle,
+    state: State<'_, TrayRuntimeState>,
+    settings: StudioShellSettings,
+) -> Result<(), String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    save_studio_settings_to_dir(&cfg_dir, &settings)?;
+    state.apply_close_to_tray(settings.close_to_tray);
+    let _ = app.emit("tray-settings-changed", settings.close_to_tray);
+    Ok(())
+}
+
+#[tauri::command]
+fn core_get_close_to_tray(state: State<'_, TrayRuntimeState>) -> bool {
+    state.close_to_tray.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn core_set_close_to_tray(
+    app: AppHandle,
+    state: State<'_, TrayRuntimeState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    state.apply_close_to_tray(enabled);
+    persist_close_to_tray_flag(&app, enabled)?;
+    let _ = app.emit("tray-settings-changed", enabled);
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn core_open_in_explorer(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    sub_dir: Option<String>,
+) -> Result<String, String> {
+    let base = auth.ensure(&dir_path)?;
+    open_directory_in_explorer(&base, sub_dir.as_deref())
+}
+
+#[tauri::command]
+fn core_load_ai_settings(app: AppHandle) -> AiSettings {
+    let Ok(cfg_dir) = app_config_dir_path(&app) else {
+        return AiSettings::default();
+    };
+    load_ai_settings_from_dir(&cfg_dir)
+}
+
+#[tauri::command]
+fn core_save_ai_settings(app: AppHandle, settings: AiSettings) -> Result<(), String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    save_ai_settings_to_dir(&cfg_dir, &settings)
+}
+
+#[tauri::command]
+async fn core_ai_list_models(
+    runtime: State<'_, AiRuntimeState>,
+    base_url: String,
+    api_key: String,
+) -> Result<Vec<String>, String> {
+    list_models(runtime.inner(), &base_url, &api_key).await
+}
+
+fn resolve_effective_ai_settings(
+    settings: Option<AiSettings>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    model: Option<String>,
+    temperature: Option<f32>,
+) -> AiSettings {
+    let mut resolved = settings.unwrap_or_default();
+    if let Some(url) = base_url.filter(|s| !s.trim().is_empty()) {
+        resolved.base_url = url;
+    }
+    if let Some(key) = api_key {
+        resolved.api_key = key;
+    }
+    if let Some(m) = model.filter(|s| !s.trim().is_empty()) {
+        resolved.model = m;
+    }
+    if let Some(t) = temperature {
+        resolved.temperature = t;
+    }
+    resolved
+}
+
+#[tauri::command]
+async fn core_ai_chat_completion(
+    runtime: State<'_, AiRuntimeState>,
+    settings: Option<AiSettings>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    model: Option<String>,
+    messages: Vec<ChatMessage>,
+    temperature: Option<f32>,
+) -> Result<String, String> {
+    let effective = resolve_effective_ai_settings(settings, base_url, api_key, model, temperature);
+    chat_completion(runtime.inner(), &effective, &messages, temperature).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn core_ai_chat_stream(
+    app: AppHandle,
+    runtime: State<'_, AiRuntimeState>,
+    request_id: Option<String>,
+    settings: Option<AiSettings>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    model: Option<String>,
+    messages: Vec<ChatMessage>,
+    temperature: Option<f32>,
+) -> Result<String, String> {
+    let effective = resolve_effective_ai_settings(settings, base_url, api_key, model, temperature);
+    let req_id = request_id.unwrap_or_default();
+    execute_chat_completion_stream(
+        runtime.inner(),
+        &req_id,
+        &effective,
+        &messages,
+        temperature,
+        |payload| {
+            let _ = app.emit("ai-stream-chunk", payload);
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+fn core_ai_cancel_stream(runtime: State<'_, AiRuntimeState>, request_id: String) -> bool {
+    runtime.cancel_stream(&request_id)
+}
+
+#[tauri::command]
+fn core_request_quit(app: AppHandle) {
+    request_graceful_quit(&app);
+}
+
+#[tauri::command]
+fn core_quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+// ==================== license_* 离线买断授权命令 ====================
+
+#[tauri::command]
+fn license_get_status(app: AppHandle) -> LicenseStatus {
+    let Ok(cfg_dir) = app_config_dir_path(&app) else {
+        return default_dev_license_status();
+    };
+    load_license_status_from_dir(&cfg_dir, &DEFAULT_PUBLIC_KEY_BYTES)
+}
+
+#[tauri::command]
+fn license_activate(app: AppHandle, license_key: String) -> Result<LicenseStatus, String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    activate_license_in_dir(&cfg_dir, &license_key, &DEFAULT_PUBLIC_KEY_BYTES)
+}
+
+#[tauri::command]
+fn license_deactivate(app: AppHandle) -> Result<LicenseStatus, String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    deactivate_license_in_dir(&cfg_dir)
+}
+
+// ==================== game_* 游戏构建工作台命令 ====================
+
+#[tauri::command]
+async fn game_select_project_dir(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("选择游戏设定画布项目目录")
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder.map(|f| f.to_string()));
+        });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("打开目录选择框失败: {e}"))?;
+
+    if let Some(ref dir) = picked {
+        let path = PathBuf::from(dir);
+        if path.exists() {
+            auth.authorize(&path);
+            allow_project_scope(&app, &path)?;
+            if let Ok(cfg_dir) = app_config_dir_path(&app) {
+                save_last_dir(&cfg_dir, dir);
+            }
+        }
+    }
+    Ok(picked)
+}
+
+#[tauri::command]
+fn game_get_last_project_dir(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+) -> Option<String> {
+    let cfg_dir = app_config_dir_path(&app).ok()?;
+    let dir = get_last_project_dir_in_dir(&cfg_dir, auth.inner())?;
+    let _ = allow_project_scope(&app, Path::new(&dir));
+    Some(dir)
+}
+
+#[tauri::command]
+fn game_get_recent_projects(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+) -> Vec<RecentProjectEntry> {
+    let Ok(cfg_dir) = app_config_dir_path(&app) else {
+        return Vec::new();
+    };
+    get_recent_projects_in_dir(&cfg_dir, auth.inner())
+}
+
+#[tauri::command]
+fn game_remove_recent_project(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Vec<RecentProjectEntry>, String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    remove_recent_project_in_dir(&cfg_dir, auth.inner(), &dir_path)
+}
+
+#[tauri::command]
+fn game_read_project(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Option<String>, String> {
+    let dir = auth.ensure(&dir_path)?;
+    if !dir.is_dir() {
+        return Ok(None);
+    }
+    allow_project_scope(&app, &dir)?;
+    if let Ok(cfg_dir) = app_config_dir_path(&app) {
+        save_last_dir(&cfg_dir, &dir_path);
+    }
+    read_project_from_dir(&dir)
+}
+
+#[tauri::command]
+fn game_write_project(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    json_string: String,
+) -> Result<String, String> {
+    let dir = auth.ensure(&dir_path)?;
+    let file = write_project_with_backup(&dir, &json_string)?;
+    allow_project_scope(&app, &dir)?;
+    let parsed_name = serde_json::from_str::<serde_json::Value>(&json_string)
+        .ok()
+        .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(ToOwned::to_owned));
+    if let Ok(cfg_dir) = app_config_dir_path(&app) {
+        record_recent_project_with_name(&cfg_dir, &dir_path, parsed_name.as_deref());
+    }
+    Ok(file.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn game_save_asset(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    filename: String,
+    base64_data: String,
+) -> Result<SaveAssetResult, String> {
+    let dir = auth.ensure(&dir_path)?;
+    let (asset_path, full_path) = write_asset_to_dir(&dir, &filename, &base64_data)?;
+    allow_project_scope(&app, &dir)?;
+    Ok(SaveAssetResult {
+        asset_path,
+        full_path: full_path.to_string_lossy().to_string(),
+    })
+}
+
+#[tauri::command]
+fn game_resolve_asset_path(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    asset_path: String,
+) -> Result<Option<String>, String> {
+    let dir = auth.ensure(&dir_path)?;
+    let Some(target) = resolve_asset_in_dir(&dir, &asset_path)? else {
+        return Ok(None);
+    };
+    allow_project_scope(&app, &dir)?;
+    Ok(Some(target.to_string_lossy().to_string()))
+}
+
+#[tauri::command]
+fn game_export_files(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    files_map: HashMap<String, String>,
+) -> Result<ExportResult, String> {
+    let dir = auth.ensure(&dir_path)?;
+    write_exports_to_dir(&dir, &files_map)
+}
+
+#[tauri::command]
+fn game_save_snapshot(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    label: String,
+    json_string: String,
+) -> Result<SnapshotEntry, String> {
+    let dir = auth.ensure(&dir_path)?;
+    write_snapshot_to_dir(&dir, &label, &json_string)
+}
+
+#[tauri::command]
+fn game_list_snapshots(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Vec<SnapshotEntry>, String> {
+    let dir = auth.ensure(&dir_path)?;
+    list_snapshots_in_dir(&dir)
+}
+
+#[tauri::command]
+fn game_read_snapshot(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    file_name: String,
+) -> Result<String, String> {
+    let dir = auth.ensure(&dir_path)?;
+    read_snapshot_in_dir(&dir, &file_name)
+}
+
+#[tauri::command]
+async fn game_pick_markdown_files(app: AppHandle) -> Result<Vec<ImportedMarkdownFile>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("选择要反向同步的 Markdown 文件")
+        .add_filter("Markdown", &["md", "markdown"])
+        .pick_files(move |files| {
+            let paths: Vec<PathBuf> = files
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|f| f.into_path().ok())
+                .collect();
+            let _ = tx.send(paths);
+        });
+
+    let paths = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().unwrap_or_default())
+        .await
+        .map_err(|e| format!("打开文件选择器失败: {e}"))?;
+
+    let mut result = Vec::with_capacity(paths.len());
+    for path in paths {
+        let file_name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("import.md")
+            .to_string();
+        let content =
+            fs::read_to_string(&path).map_err(|e| format!("读取 {file_name} 失败: {e}"))?;
+        result.push(ImportedMarkdownFile { file_name, content });
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+async fn game_pick_engine_table_file(
+    app: AppHandle,
+    auth: State<'_, AuthorizedDirs>,
+    project_dir: Option<String>,
+) -> Result<Option<PickedEngineTableFile>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut picker = app
+        .dialog()
+        .file()
+        .set_title("选择要绑定同步的游戏数据表 (.json / .csv)")
+        .add_filter("游戏数据表 (JSON / CSV)", &["json", "csv"]);
+    if let Some(ref dir) = project_dir {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            picker = picker.set_directory(p);
+        }
+    }
+    picker.pick_file(move |file| {
+        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+    });
+
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("打开数据表文件选择器失败: {e}"))?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    auth.authorize_engine_file(&path)?;
+    if let Ok(cfg_dir) = app_config_dir_path(&app) {
+        record_authorized_engine_file(&cfg_dir, &path);
+    }
+
+    let picked_info = build_picked_engine_table_file(project_dir.as_deref(), &path)?;
+    Ok(Some(picked_info))
+}
+
+#[tauri::command]
+fn game_read_engine_table_file(
+    auth: State<'_, AuthorizedDirs>,
+    project_dir: Option<String>,
+    binding_path: String,
+) -> Result<String, String> {
+    let target = auth.resolve_engine_table_path(project_dir.as_deref(), &binding_path)?;
+    fs::read_to_string(&target)
+        .map_err(|e| format!("读取绑定数据表失败 ({}): {e}", target.display()))
+}
+
+#[tauri::command]
+fn game_write_engine_table_file(
+    auth: State<'_, AuthorizedDirs>,
+    project_dir: Option<String>,
+    binding_path: String,
+    content: String,
+) -> Result<String, String> {
+    let target = auth.resolve_engine_table_path(project_dir.as_deref(), &binding_path)?;
+    let written = write_engine_table_with_backup(&target, &content)?;
+    Ok(written.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn game_load_custom_templates(app: AppHandle) -> String {
+    let Ok(cfg_dir) = app_config_dir_path(&app) else {
+        return "[]".to_string();
+    };
+    load_custom_templates_from_dir(&cfg_dir)
+}
+
+#[tauri::command]
+fn game_save_custom_templates(app: AppHandle, json_string: String) -> Result<(), String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    save_custom_templates_to_dir(&cfg_dir, &json_string)
+}
+
+#[tauri::command]
+fn game_init_agent_bridge(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    state_json: String,
+    protocol_md: String,
+) -> Result<String, String> {
+    init_agent_bridge_dir(&auth.ensure(&dir_path)?, &state_json, &protocol_md)
+}
+
+#[tauri::command]
+fn game_write_agent_bridge_state(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    state_json: String,
+) -> Result<(), String> {
+    write_agent_bridge_state_file(&auth.ensure(&dir_path)?, &state_json)
+}
+
+#[tauri::command]
+fn game_poll_agent_bridge_inbox(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+) -> Result<Vec<AgentBridgeCommand>, String> {
+    poll_agent_bridge_inbox_dir(&auth.ensure(&dir_path)?)
+}
+
+#[tauri::command]
+fn game_complete_agent_bridge_command(
+    auth: State<'_, AuthorizedDirs>,
+    dir_path: String,
+    file_name: String,
+    result_json: String,
+) -> Result<(), String> {
+    complete_agent_bridge_cmd(&auth.ensure(&dir_path)?, &file_name, &result_json)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let _ = (
+        doc_engine::engine_descriptor(),
+        novel_engine::engine_descriptor(),
+    );
+    let runtime_state = AiRuntimeState::new().expect("failed to initialize HTTP runtime state");
+    let tray_state = TrayRuntimeState::new();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .manage(runtime_state)
+        .manage(tray_state)
+        .manage(AuthorizedDirs::default())
+        .setup(|app| {
+            let initial_close_to_tray = if let Ok(cfg_dir) = app_config_dir_path(app.handle()) {
+                let auth_state = app.state::<AuthorizedDirs>();
+                restore_authorized_paths_from_settings(&cfg_dir, auth_state.inner());
+                load_studio_settings_from_dir(&cfg_dir).close_to_tray
+            } else {
+                true
+            };
+
+            let state = app.state::<TrayRuntimeState>();
+            state
+                .close_to_tray
+                .store(initial_close_to_tray, Ordering::Relaxed);
+
+            let ws_game_item =
+                MenuItem::with_id(app, "tray_ws_game", "切换至：游戏构建", true, None::<&str>)?;
+            let ws_doc_item =
+                MenuItem::with_id(app, "tray_ws_doc", "切换至：文档批注", true, None::<&str>)?;
+            let ws_novel_item =
+                MenuItem::with_id(app, "tray_ws_novel", "切换至：小说创作", true, None::<&str>)?;
+            let sep_ws = PredefinedMenuItem::separator(app)?;
+            let show_item = MenuItem::with_id(app, "tray_show", "显示主窗口", true, None::<&str>)?;
+            let hide_item = MenuItem::with_id(app, "tray_hide", "隐藏到托盘", true, None::<&str>)?;
+            let close_to_tray_item = CheckMenuItem::with_id(
+                app,
+                "tray_toggle_close_to_tray",
+                "关闭窗口时最小化到托盘",
+                true,
+                initial_close_to_tray,
+                None::<&str>,
+            )?;
+            let sep_quit = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "tray_quit", "完全退出", true, None::<&str>)?;
+
+            let tray_menu = Menu::with_items(
+                app,
+                &[
+                    &ws_game_item,
+                    &ws_doc_item,
+                    &ws_novel_item,
+                    &sep_ws,
+                    &show_item,
+                    &hide_item,
+                    &close_to_tray_item,
+                    &sep_quit,
+                    &quit_item,
+                ],
+            )?;
+
+            if let Ok(mut guard) = state.tray_toggle_item.lock() {
+                *guard = Some(close_to_tray_item);
+            }
+
+            let mut tray_builder = TrayIconBuilder::with_id("koka-studio-main-tray")
+                .tooltip("KOKAStudio v1.0（点击打开主窗口）")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                    | TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } => {
+                        show_main_window(tray.app_handle());
+                    }
+                    _ => {}
+                })
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "tray_ws_game" => {
+                        show_main_window(app);
+                        let _ = app.emit("studio-switch-workspace", "game");
+                    }
+                    "tray_ws_doc" => {
+                        show_main_window(app);
+                        let _ = app.emit("studio-switch-workspace", "doc");
+                    }
+                    "tray_ws_novel" => {
+                        show_main_window(app);
+                        let _ = app.emit("studio-switch-workspace", "novel");
+                    }
+                    "tray_show" => show_main_window(app),
+                    "tray_hide" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.hide();
+                            let _ = window.emit("window-hidden-to-tray", ());
+                        }
+                    }
+                    "tray_toggle_close_to_tray" => {
+                        let tray_state = app.state::<TrayRuntimeState>();
+                        let next = !tray_state.close_to_tray.load(Ordering::Relaxed);
+                        tray_state.apply_close_to_tray(next);
+                        let _ = persist_close_to_tray_flag(app, next);
+                        let _ = app.emit("tray-settings-changed", next);
+                    }
+                    "tray_quit" => {
+                        request_graceful_quit(app);
+                    }
+                    _ => {}
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _tray = tray_builder.build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let tray_state = window.state::<TrayRuntimeState>();
+                    api.prevent_close();
+                    if tray_state.close_to_tray.load(Ordering::Relaxed) {
+                        let _ = window.hide();
+                        let _ = window.emit("window-hidden-to-tray", ());
+                    } else {
+                        request_graceful_quit(window.app_handle());
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            core_get_studio_settings,
+            core_save_studio_settings,
+            core_get_close_to_tray,
+            core_set_close_to_tray,
+            core_open_in_explorer,
+            core_load_ai_settings,
+            core_save_ai_settings,
+            core_ai_list_models,
+            core_ai_chat_completion,
+            core_ai_chat_stream,
+            core_ai_cancel_stream,
+            core_request_quit,
+            core_quit_app,
+            license_get_status,
+            license_activate,
+            license_deactivate,
+            game_select_project_dir,
+            game_get_last_project_dir,
+            game_get_recent_projects,
+            game_remove_recent_project,
+            game_read_project,
+            game_write_project,
+            game_save_asset,
+            game_resolve_asset_path,
+            game_export_files,
+            game_save_snapshot,
+            game_list_snapshots,
+            game_read_snapshot,
+            game_pick_markdown_files,
+            game_pick_engine_table_file,
+            game_read_engine_table_file,
+            game_write_engine_table_file,
+            game_load_custom_templates,
+            game_save_custom_templates,
+            game_init_agent_bridge,
+            game_write_agent_bridge_state,
+            game_poll_agent_bridge_inbox,
+            game_complete_agent_bridge_command
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running KOKAStudio v1.0 application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_effective_ai_settings_supports_nested_and_flat_payloads() {
+        let nested = AiSettings {
+            preset_id: "deepseek".to_string(),
+            base_url: "https://api.deepseek.com/v1".to_string(),
+            api_key: "sk-1".to_string(),
+            model: "deepseek-chat".to_string(),
+            temperature: 0.5,
+        };
+        let r1 = resolve_effective_ai_settings(Some(nested.clone()), None, None, None, None);
+        assert_eq!(r1, nested);
+
+        let r2 = resolve_effective_ai_settings(
+            None,
+            Some("http://127.0.0.1:11434/v1".to_string()),
+            Some(String::new()),
+            Some("qwen2.5:14b".to_string()),
+            Some(0.2),
+        );
+        assert_eq!(r2.base_url, "http://127.0.0.1:11434/v1");
+        assert_eq!(r2.model, "qwen2.5:14b");
+        assert!((r2.temperature - 0.2).abs() < f32::EPSILON);
+    }
+}

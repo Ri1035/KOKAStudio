@@ -1,0 +1,50 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/studio-protocol",
+    "crates/studio-license",
+    "crates/studio-core",
+    "crates/game-engine",
+    "crates/doc-engine",
+    "crates/novel-engine",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+authors = ["KOKA <koka2996978242@outlook.com>"]
+license = "MIT"
+repository = "https://github.com/Ri1035/KOKAStudio"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+base64 = "0.22"
+sha2 = "0.10"
+ed25519-dalek = { version = "2.1", features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2", "stream", "gzip"] }
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "process", "io-util", "net"] }
+studio-protocol = { path = "crates/studio-protocol" }
+studio-license = { path = "crates/studio-license" }
+studio-core = { path = "crates/studio-core" }
+game-engine = { path = "crates/game-engine" }
+doc-engine = { path = "crates/doc-engine" }
+novel-engine = { path = "crates/novel-engine" }
+
+# 日常增量打包验证档（Thin LTO 快速编译）
+[profile.dev-release]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 16
+strip = true
+
+# 正式对外发行档（全量 LTO 极致体积压缩）
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

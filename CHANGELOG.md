@@ -1,0 +1,22 @@
+# 更新日志 (CHANGELOG)
+
+版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
+
+## v1.0 (2026-12-23)
+
+### 新增
+- **三合一桌面架构与 Cargo Workspace 七模块底座**：
+  - 建立 `KOKAStudio` 7 模块 Rust Cargo Workspace（`studio-protocol` 共享协议、`studio-license` Ed25519 离线买断验签、`studio-core` 目录白名单/原子写/本机无代理直连 AI SSE 流式连接池、`game-engine` 游戏画布引擎、`doc-engine` 文档批注引擎底座、`novel-engine` 小说创作引擎底座、`src-tauri` Tauri v2 桌面宿主）。
+  - 基于 `assets/icons/koka-studio.svg` 生成全套多尺寸桌面、系统托盘与 Windows NSIS 安装包图标，实现单实例唤醒、系统托盘后台驻留（右键支持快速切换三大工作台）及 4 秒 `app-quit-requested` 退出落盘屏障。
+- **左上角主图标切换入口与全局设置双控机制**：
+  - 应用左上角固定放置三合一主图标入口（`StudioCornerTrigger`），点击弹出「切换工作台页面」（`WorkspaceSwitcherModal`），直观展示「游戏构建」「文档批注」「小说创作」三张卡片、各自专属矢量图标、当前激活态、未保存草稿标记与 `Alt+1/2/3` 快捷键。
+  - 默认启动自动打开「游戏构建」页面，同时支持在切换页卡片与全局设置面板中随时切换当前页面或修改下次默认启动页面。
+- **`game-canvas` 工程视觉风格与可扩展 UI 主题替换系统**：
+  - 建立基于 `--koka-*` CSS 语义令牌的 `ThemeRegistry` 主题引擎，内置 `gamec-dark`（节点地图深色工程，默认）、`gamec-light`（清爽浅色）、`gamec-ocean`（深海青）、`gamec-warm`（暖岩纸感）4 套主题，并提供 JSON 主题模板导出与自定义主题包校验导入替换接口。
+- **完整迁入「游戏构建」工作台（`game-canvas v3.0` 基线）**：
+  - 完整迁入自由块可视化节点画布、全局数值总表、框选多节点对齐/分布与跨画布整组复制粘贴、分组框 Sub-Flows、Tiptap v3 所见即所得原位编辑器、外部 JSON/CSV 游戏引擎数据表安全绑定与双向 Diff 同步、`.agent_bridge` 目录信箱、版本快照与施工包导出，全部 32 项 IPC 命令统一归入 `game_*` / `core_*` 命名空间并增加多工作台保活后台防串键门控。
+
+### 测试与验证
+- 前端 Vitest **12 文件 / 59 项单测全绿**；Vite 6 生产分包构建 0 错误。
+- Rust `cargo test --workspace` **33 / 33 项单测全绿**（含本地真实 TCP HTTP SSE 跨分片中文流式解析、毫秒级流中断与 Ed25519 离线验签闭环）；`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `node scripts/verify-clean.mjs` 合规校验通过（两段式版本号、无 AI 水印、无明文凭证、无 GPL 代码污染）；`ego-browser` 实机核验默认启动页、左上角主图标切换弹层与 UI 主题替换全部通过。
