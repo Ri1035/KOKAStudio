@@ -2,6 +2,23 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.4 (2026-12-23)
+
+### 新增
+- **Rust 高性能小说实体摘要与 SQLite FTS5 全文倒排索引（`crates/novel-engine/src/fast_index.rs`）**：
+  - 高速扫描小说 Vault 的 YAML Frontmatter 与中文/英文目录语义（角色 / 事件 / 势力 / 世界观 / 章节），跳过 `.git` / `.ocstudio` / `.trash` / `assets` 等无关目录并提取纯文本摘要。
+  - 基于内置 SQLite `FTS5` 虚表（`unicode61`）+ 普通表中文子串 `LIKE` 双路高召回策略，配合目录指纹缓存自动感知文件变动并毫秒级重建，通过异步 `spawn_blocking` 暴露 `novel_list_entities_summary` 与 `novel_fast_search` 零阻塞命令。
+- **同 IP 项目包（`koka-workspace.json`）与三工作台跨页只读联动**：
+  - 新增 [crates/studio-core/src/ip_workspace.rs](crates/studio-core/src/ip_workspace.rs) 与 4 项宿主命令（`core_pick_ip_workspace_dir` / `core_open_ip_workspace` / `core_get_ip_workspace` / `core_clear_ip_workspace`），安全解析相对路径防 `../` 越界，一键初始化或绑定 `world-novel/`、`game-design/`、`docs-review/` 三子目录，并自动登记白名单与同步外部 Agent 网关；100% 兼容默认独立目录模式，随时可安全解绑。
+  - 在 [StudioSettingsModal.tsx](src/shared/shell/StudioSettingsModal.tsx) 新增「同 IP 项目包」管理卡片（支持桌面目录绑定与《纸上港》跨页联动示范包体验），并在 [WorkspaceSwitcherModal.tsx](src/shared/shell/WorkspaceSwitcherModal.tsx) 底部展示当前联动状态徽标。
+  - **「游戏构建」`@novel:*` 只读引用联动**：[novelRefParser.ts](src/shared/workspace-link/novelRefParser.ts)、[RefPickerPopover.tsx](src/workspaces/game/components/RefPickerPopover.tsx)、[RichMarkdownEditor.tsx](src/workspaces/game/components/RichMarkdownEditor.tsx) 与 [MarkdownPreview.tsx](src/workspaces/game/components/MarkdownPreview.tsx) 支持检索与插入 `@novel:<实体名>` 琥珀金色只读胶囊（自动忽略邮箱与代码块，不干扰既有 `@FLOW-01` 节点引用），悬停展示小说设定摘要，点击一键切入「小说创作」工作台。
+  - **「文档批注」一键跨工作台快捷审稿**：[DocTopBar.tsx](src/workspaces/doc/components/DocTopBar.tsx) 目录胶囊新增「跨工作台快捷审稿」分组，支持一键将当前游戏策划导出稿（`exports/`）或小说创作目录挂载至四栏批注阅读台进行划词批注与 SVG 连线审校。
+
+### 测试与验证
+- 前端 Vitest 提升至 **131 文件 / 984 项单测全绿**（新增 `tests/workspace-link/ipWorkspaceAndCrossRef.test.ts` 15 项）；`tsc --noEmit` 0 错误；Vite 6 生产构建 0 错误。
+- Rust `cargo test --workspace` 提升至 **129 / 129 项单测全绿**（新增 `fast_index` 6 项、`ip_workspace` 5 项、`studio-protocol` 1 项、`src-tauri` 1 项）；`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `node scripts/verify-clean.mjs` 合规通过（两段式版本 `v1.4`、无水印、无明文凭证、无 GPL 污染）；`ego-browser` 实机验收同 IP 项目包绑定、联动状态徽标与跨工作台审稿挂载零报错通过。
+
 ## v1.3 (2026-12-23)
 
 ### 新增

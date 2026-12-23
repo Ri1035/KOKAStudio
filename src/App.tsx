@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { BookOpen, X } from 'lucide-react';
 import {
   STUDIO_NAME,
   STUDIO_VERSION,
@@ -11,6 +12,7 @@ import { StudioSettingsModal } from './shared/shell/StudioSettingsModal';
 import { WorkspaceSwitcherModal } from './shared/shell/WorkspaceSwitcherModal';
 import { useStudioStore } from './shared/shell/studioStore';
 import { useStudioAiStore } from './shared/ai/studioAiStore';
+import { useIpWorkspaceStore } from './shared/workspace-link/ipWorkspaceStore';
 
 const GameWorkspace = lazy(() => import('./workspaces/game/App'));
 const DocWorkspace = lazy(() => import('./workspaces/doc/DocWorkspace'));
@@ -33,11 +35,22 @@ export const App: React.FC = () => {
   const switchWorkspace = useStudioStore(s => s.switchWorkspace);
   const setSwitcherOpen = useStudioStore(s => s.setSwitcherOpen);
   const openStudioSettings = useStudioStore(s => s.openStudioSettings);
+  const lastJumpNotice = useIpWorkspaceStore(s => s.lastJumpNotice);
+  const clearJumpNotice = useIpWorkspaceStore(s => s.clearJumpNotice);
 
   useEffect(() => {
     void hydrateFromBackend();
     void useStudioAiStore.getState().hydrateAiAndGateway();
+    void useIpWorkspaceStore.getState().hydrateIpWorkspace();
   }, [hydrateFromBackend]);
+
+  useEffect(() => {
+    if (!lastJumpNotice) return;
+    const timer = window.setTimeout(() => {
+      clearJumpNotice();
+    }, 3600);
+    return () => window.clearTimeout(timer);
+  }, [lastJumpNotice, clearJumpNotice]);
 
   // 同步文档标题为两段式版本与当前激活工作台，并通知本机外部 Agent 网关当前工作台
   useEffect(() => {
@@ -138,6 +151,30 @@ export const App: React.FC = () => {
 
       {/* 三合一全局设置与 UI 主题替换弹窗 */}
       <StudioSettingsModal />
+
+      {/* 跨工作台 @novel:* 跳转非阻塞提示 */}
+      {lastJumpNotice && (
+        <div
+          data-testid="cross-workspace-jump-toast"
+          className="fixed bottom-5 right-5 z-[110] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur"
+          style={{
+            backgroundColor: 'var(--koka-bg-elevated)',
+            borderColor: 'rgba(245, 158, 11, 0.55)',
+            color: 'var(--koka-text-main)'
+          }}
+        >
+          <BookOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span>{lastJumpNotice}</span>
+          <button
+            type="button"
+            onClick={clearJumpNotice}
+            aria-label="关闭跳转提示"
+            className="p-0.5 rounded hover:bg-slate-500/15 opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

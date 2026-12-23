@@ -5,6 +5,7 @@ import './doc.css';
 import { countMarkdown } from '@studio/shared/editor/wordCount';
 import { useStudioStore } from '@studio/shared/shell/studioStore';
 import { useStudioAiStore } from '@studio/shared/ai/studioAiStore';
+import { useIpWorkspaceStore } from '@studio/shared/workspace-link/ipWorkspaceStore';
 import type { DocReviewSuggestion } from '@studio/shared/ai/docAiReview';
 import {
   docAdapter,
@@ -114,6 +115,8 @@ function stripExt(relPath: string): string {
 
 export const DocWorkspace: React.FC = () => {
   const isDesktop = docAdapter.isDesktop();
+  const pendingDocMount = useIpWorkspaceStore((s) => s.pendingDocMount);
+  const consumePendingDocMount = useIpWorkspaceStore((s) => s.consumePendingDocMount);
 
   // 目录与文档树状态
   const [rootDir, setRootDir] = useState<string | null>(null);
@@ -327,6 +330,9 @@ export const DocWorkspace: React.FC = () => {
 
   // 初始化挂载：桌面端尝试恢复上次打开的文档目录，否则直接载入开箱即用的中文示范库
   useEffect(() => {
+    if (useIpWorkspaceStore.getState().pendingDocMount) {
+      return;
+    }
     let cancelled = false;
     void (async () => {
       let lastDir: string | null = null;
@@ -341,6 +347,57 @@ export const DocWorkspace: React.FC = () => {
       cancelled = true;
     };
   }, [isDesktop, loadWorkspaceRoot]);
+
+  // 监听跨工作台挂载审稿请求（来自顶栏跨页入口或同 IP 项目包）
+  useEffect(() => {
+    if (!pendingDocMount) return;
+    const req = pendingDocMount;
+    consumePendingDocMount();
+
+    let cancelled = false;
+    void (async () => {
+      setViewMode('reading');
+      if (req.dirPath && isDesktop) {
+        try {
+          const probeTree = await docAdapter.listTree(req.dirPath);
+          if (cancelled) return;
+          await loadWorkspaceRoot(req.dirPath);
+          if (cancelled) return;
+          if (probeTree.length === 0) {
+            showToast(
+              `已挂载「${req.label}」，但目录中暂无可审阅文档（若为 exports/ 请先在游戏构建执行导出）`,
+              'info'
+            );
+          } else {
+            showToast(
+              `已以批注阅读模式挂载「${req.label}」（只读安全进入，不破坏原有项目元数据）`,
+              'success'
+            );
+          }
+        } catch (err) {
+          if (cancelled) return;
+          showToast(
+            `无法挂载「${req.label}」：${err instanceof Error ? err.message : '目标目录尚未创建'}`,
+            'error'
+          );
+        }
+        return;
+      }
+
+      const targetDemoFile = req.demoFile || '01-批注审稿示范.md';
+      await loadWorkspaceRoot(null, targetDemoFile);
+      if (!cancelled) {
+        showToast(
+          `已打开「${req.label}」（${targetDemoFile}）；绑定同 IP 项目包后可直接挂载本机目录四栏审稿`,
+          'info'
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingDocMount, consumePendingDocMount, isDesktop, loadWorkspaceRoot, showToast]);
 
   // 桌面端目录实时监听 ("doc-fs-changed")
   useEffect(() => {

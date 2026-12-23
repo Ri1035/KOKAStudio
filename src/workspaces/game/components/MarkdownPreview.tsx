@@ -1,4 +1,15 @@
 import React from 'react';
+import { BookOpen } from 'lucide-react';
+import {
+  NOVEL_REF_INLINE_REGEX_SOURCE,
+  NOVEL_REF_PREFIX
+} from '../../../shared/workspace-link/novelRefParser';
+import {
+  findNovelEntityByName,
+  getNovelEntityKindLabel,
+  useIpWorkspaceStore,
+  type NovelEntitySummary
+} from '../../../shared/workspace-link/ipWorkspaceStore';
 
 interface MarkdownPreviewProps {
   content: string;
@@ -6,13 +17,24 @@ interface MarkdownPreviewProps {
   onJumpToShortId?: (shortId: string) => void;
 }
 
+const INLINE_PATTERN_SOURCE = [
+  '\\*\\*[^*\\n]+\\*\\*',
+  '~~[^~\\n]+~~',
+  '(?<!\\*)\\*[^*\\n]+\\*(?!\\*)',
+  '`[^`\\n]+`',
+  '\\[[^\\]\\n]+\\]\\(https?:\\/\\/[^\\s)]+\\)',
+  NOVEL_REF_INLINE_REGEX_SOURCE,
+  '(?<![\\w.])@[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?'
+].join('|');
+
 function renderInline(
   text: string,
   onJumpToShortId?: (shortId: string) => void,
-  compact?: boolean
+  compact?: boolean,
+  novelEntities: NovelEntitySummary[] = [],
+  onJumpToNovel?: (entityName: string) => void
 ): React.ReactNode {
-  const pattern =
-    /(\*\*[^*\n]+\*\*|~~[^~\n]+~~|(?<!\*)\*[^*\n]+\*(?!\*)|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|(?<![\w.])@[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)/g;
+  const pattern = new RegExp(INLINE_PATTERN_SOURCE, 'g');
   if (!pattern.test(text)) return text;
   pattern.lastIndex = 0;
   const parts: React.ReactNode[] = [];
@@ -68,6 +90,30 @@ function renderInline(
       } else {
         parts.push(tok);
       }
+    } else if (tok.startsWith(NOVEL_REF_PREFIX)) {
+      const entityName = tok.slice(NOVEL_REF_PREFIX.length);
+      const matched = findNovelEntityByName(novelEntities, entityName);
+      const tooltip = matched
+        ? `小说只读引用 · [${getNovelEntityKindLabel(matched.kind)}] ${matched.name}${matched.summary ? ` — ${matched.summary}` : ''}（点击跳转至小说创作工作台）`
+        : `小说只读引用 · ${entityName}（点击跳转至小说创作工作台）`;
+      parts.push(
+        <button
+          key={`nr_${m.index}`}
+          type="button"
+          data-novel-ref={entityName}
+          onClick={e => {
+            e.stopPropagation();
+            onJumpToNovel?.(entityName);
+          }}
+          className={`inline-flex items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 font-medium align-baseline transition-colors cursor-pointer mx-0.5 ${
+            compact ? 'px-1.5 py-0 text-[10px] leading-4' : 'px-2 py-0.5 text-[11px] leading-4'
+          }`}
+          title={tooltip}
+        >
+          <BookOpen className="w-2.5 h-2.5 shrink-0 opacity-85" />
+          <span className="font-mono">{tok}</span>
+        </button>
+      );
     } else if (tok.startsWith('@')) {
       const refId = tok.slice(1);
       if (onJumpToShortId) {
@@ -210,10 +256,15 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   compact = false,
   onJumpToShortId
 }) => {
+  const novelEntities = useIpWorkspaceStore(s => s.novelEntities);
+  const jumpToNovelWorkspace = useIpWorkspaceStore(s => s.jumpToNovelWorkspace);
   const blocks = parseBlocks(content);
   if (blocks.length === 0) {
     return <div className="text-slate-400 italic text-xs">暂无内容</div>;
   }
+
+  const renderLine = (line: string) =>
+    renderInline(line, onJumpToShortId, compact, novelEntities, jumpToNovelWorkspace);
 
   return (
     <div className={compact ? 'space-y-1 text-xs leading-relaxed text-slate-700 dark:text-slate-300' : 'space-y-2.5 text-sm leading-relaxed text-slate-800 dark:text-slate-200'}>
@@ -231,7 +282,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 : 'text-sm font-semibold text-slate-800 dark:text-slate-100';
           return (
             <div key={idx} className={cls}>
-              {renderInline(block.lines[0], onJumpToShortId, compact)}
+              {renderLine(block.lines[0])}
             </div>
           );
         }
@@ -257,7 +308,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
               className="border-l-2 border-indigo-400/80 pl-2.5 text-slate-600 dark:text-slate-300/90 italic space-y-0.5"
             >
               {block.lines.map((l, li) => (
-                <div key={li}>{renderInline(l, onJumpToShortId, compact)}</div>
+                <div key={li}>{renderLine(l)}</div>
               ))}
             </blockquote>
           );
@@ -284,7 +335,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                       {checked ? '✓' : ''}
                     </span>
                     <span className={checked ? 'line-through opacity-60' : ''}>
-                      {renderInline(cm[3], onJumpToShortId, compact)}
+                      {renderLine(cm[3])}
                     </span>
                   </li>
                 );
@@ -302,7 +353,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 return (
                   <li key={li} className="flex items-start gap-1.5" style={{ paddingLeft: indent }}>
                     <span className="text-indigo-400 shrink-0 select-none">•</span>
-                    <span>{renderInline(lm[2], onJumpToShortId, compact)}</span>
+                    <span>{renderLine(lm[2])}</span>
                   </li>
                 );
               })}
@@ -319,7 +370,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 return (
                   <li key={li} className="flex items-start gap-1.5" style={{ paddingLeft: indent }}>
                     <span className="text-slate-400 font-mono shrink-0">{om[2]}</span>
-                    <span>{renderInline(om[3], onJumpToShortId, compact)}</span>
+                    <span>{renderLine(om[3])}</span>
                   </li>
                 );
               })}
@@ -331,7 +382,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
             {block.lines.map((l, li) => (
               <React.Fragment key={li}>
                 {li > 0 && <br />}
-                {renderInline(l, onJumpToShortId, compact)}
+                {renderLine(l)}
               </React.Fragment>
             ))}
           </p>

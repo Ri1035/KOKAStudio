@@ -1,10 +1,24 @@
 import { NODE_TYPE_META, type ProjectData } from '../types/schema';
+import {
+  getNovelEntityKindLabel,
+  type NovelEntitySummary
+} from '../../../shared/workspace-link/ipWorkspaceStore';
+import { formatNovelRefToken } from '../../../shared/workspace-link/novelRefParser';
+
+export type RefOptionKind = 'node' | 'table_row' | 'novel_entity';
 
 export interface RefOption {
   token: string;
   label: string;
   meta: string;
   color: string;
+  kind?: RefOptionKind;
+  detail?: string;
+  novelEntity?: {
+    kind: string;
+    summary: string;
+    relPath: string;
+  };
 }
 
 export interface ActiveRefQuery {
@@ -27,7 +41,8 @@ export function buildRefOptions(project?: ProjectData): RefOption[] {
         token: `@${node.data.shortId}`,
         label: `${node.data.shortId} · ${node.data.title}`,
         meta: canvas.name,
-        color: meta.color
+        color: meta.color,
+        kind: 'node'
       });
       node.data.blocks.forEach(b => {
         if (b.kind === 'table') {
@@ -39,7 +54,8 @@ export function buildRefOptions(project?: ProjectData): RefOption[] {
               token: `@${node.data.shortId}:${rowKey}`,
               label: `${node.data.shortId}:${rowKey}${rowName ? ` (${rowName})` : ''}`,
               meta: `${canvas.name} / ${b.title}`,
-              color: '#22d3ee'
+              color: '#22d3ee',
+              kind: 'table_row'
             });
           });
         }
@@ -49,10 +65,37 @@ export function buildRefOptions(project?: ProjectData): RefOption[] {
   return list;
 }
 
+/** 将小说创作只读实体摘要转换为游戏构建 `@novel:<名称>` 补全候选项 */
+export function buildNovelRefOptions(entities: NovelEntitySummary[]): RefOption[] {
+  if (!Array.isArray(entities) || entities.length === 0) return [];
+  const list: RefOption[] = [];
+  const seen = new Set<string>();
+  for (const entity of entities) {
+    const token = formatNovelRefToken(entity.name);
+    if (!token || seen.has(token)) continue;
+    seen.add(token);
+    const kindLabel = getNovelEntityKindLabel(entity.kind);
+    list.push({
+      token,
+      label: entity.name,
+      meta: `小说 · ${kindLabel}`,
+      detail: entity.summary,
+      color: '#f59e0b',
+      kind: 'novel_entity',
+      novelEntity: {
+        kind: entity.kind,
+        summary: entity.summary,
+        relPath: entity.relPath
+      }
+    });
+  }
+  return list;
+}
+
 export function filterRefOptions(options: RefOption[], query: string, limit = 30): RefOption[] {
   const q = query.trim().toLowerCase();
   return options
-    .filter(opt => !q || `${opt.token} ${opt.label} ${opt.meta}`.toLowerCase().includes(q))
+    .filter(opt => !q || `${opt.token} ${opt.label} ${opt.meta} ${opt.detail ?? ''}`.toLowerCase().includes(q))
     .slice(0, limit);
 }
 
@@ -63,7 +106,7 @@ export function filterRefOptions(options: RefOption[], query: string, limit = 30
 export function detectActiveRefQuery(text: string, cursorPos: number): ActiveRefQuery | null {
   if (cursorPos < 0 || cursorPos > text.length) return null;
   const before = text.slice(0, cursorPos);
-  const match = /(^|[^\w.])@([A-Za-z0-9_:-]*)$/.exec(before);
+  const match = /(^|[^\w.])@([A-Za-z0-9_:\u4e00-\u9fff\u3400-\u4dbf·-]*)$/.exec(before);
   if (!match) return null;
   const query = match[2];
   const start = cursorPos - query.length - 1;

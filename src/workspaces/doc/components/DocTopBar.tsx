@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
+  BookMarked,
   BookOpen,
   Check,
   ChevronDown,
@@ -9,7 +11,9 @@ import {
   FileDown,
   FileText,
   FolderOpen,
+  Gamepad2,
   GitBranch,
+  Link2,
   ListTree,
   MessageSquareText,
   Moon,
@@ -25,6 +29,13 @@ import {
 } from 'lucide-react';
 import { StudioCornerTrigger } from '@studio/shared/shell/StudioCornerTrigger';
 import { useStudioStore } from '@studio/shared/shell/studioStore';
+import { useStudioAiStore } from '@studio/shared/ai/studioAiStore';
+import {
+  DEMO_REVIEW_PATHS,
+  isDemoIpPath,
+  joinSubPath,
+  useIpWorkspaceStore
+} from '@studio/shared/workspace-link/ipWorkspaceStore';
 import type { DocGitStatus, DocRecentRoot } from '../adapters/docAdapter';
 
 export type DocViewMode = 'reading' | 'rich' | 'source';
@@ -102,10 +113,61 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
   const colorMode = useStudioStore((s) => s.colorMode);
   const openStudioSettings = useStudioStore((s) => s.openStudioSettings);
   const toggleLightDarkMode = useStudioStore((s) => s.toggleLightDarkMode);
+  const ipBundle = useIpWorkspaceStore((s) => s.bundle);
+  const mountInDocWorkspace = useIpWorkspaceStore((s) => s.mountInDocWorkspace);
+  const gatewayInfo = useStudioAiStore((s) => s.gatewayInfo);
 
   const [dirMenuOpen, setDirMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [confirmResetDemo, setConfirmResetDemo] = useState(false);
+
+  const resolvedGameDir = isDesktop
+    ? ipBundle?.gameDir && !isDemoIpPath(ipBundle.gameDir)
+      ? ipBundle.gameDir
+      : gatewayInfo?.gameDir ?? null
+    : null;
+  const resolvedNovelDir = isDesktop
+    ? ipBundle?.novelDir && !isDemoIpPath(ipBundle.novelDir)
+      ? ipBundle.novelDir
+      : gatewayInfo?.novelDir ?? null
+    : null;
+
+  const handleMountGameExports = async () => {
+    setDirMenuOpen(false);
+    let targetGameDir = resolvedGameDir;
+    if (isDesktop && !targetGameDir) {
+      try {
+        targetGameDir = await invoke<string | null>('game_get_last_project_dir');
+      } catch {
+        targetGameDir = null;
+      }
+    }
+    if (isDesktop && targetGameDir) {
+      mountInDocWorkspace(
+        joinSubPath(targetGameDir, 'exports'),
+        '游戏策划导出稿 (exports/)'
+      );
+      return;
+    }
+    mountInDocWorkspace(
+      null,
+      '游戏策划导出稿示范',
+      DEMO_REVIEW_PATHS.gameExportDemoFile
+    );
+  };
+
+  const handleMountNovelVault = () => {
+    setDirMenuOpen(false);
+    if (isDesktop && resolvedNovelDir) {
+      mountInDocWorkspace(resolvedNovelDir, '小说创作设定/章节库');
+      return;
+    }
+    mountInDocWorkspace(
+      null,
+      '《纸上港》小说设定初稿示范',
+      DEMO_REVIEW_PATHS.novelVaultDemoFile
+    );
+  };
 
   const dirMenuRef = useRef<HTMLDivElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
@@ -220,7 +282,7 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
 
           {dirMenuOpen && (
             <div
-              className="absolute left-0 mt-1.5 w-72 rounded-xl border shadow-2xl p-1.5 z-50 text-xs"
+              className="absolute left-0 mt-1.5 w-80 rounded-xl border shadow-2xl p-1.5 z-50 text-xs"
               style={{
                 backgroundColor: 'var(--koka-bg-elevated)',
                 borderColor: 'var(--koka-border-strong)',
@@ -312,6 +374,59 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
                   </div>
                 </>
               )}
+
+              {/* 跨工作台快捷审稿分组 */}
+              <div
+                data-testid="doc-cross-mount-section"
+                className="mt-1 pt-1 border-t space-y-0.5"
+                style={{ borderColor: 'var(--koka-border)' }}
+              >
+                <div className="px-2.5 py-1 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold opacity-70">跨工作台快捷审稿</span>
+                  {ipBundle && (
+                    <span className="inline-flex items-center gap-1 text-[9.5px] font-medium text-emerald-500 dark:text-emerald-300 truncate max-w-[130px]">
+                      <Link2 className="w-2.5 h-2.5 shrink-0" />
+                      <span className="truncate">{ipBundle.projectName}</span>
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="doc-cross-mount-game-exports"
+                  onClick={() => void handleMountGameExports()}
+                  className="w-full flex items-start gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer hover:bg-slate-500/10"
+                >
+                  <Gamepad2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-cyan-400" />
+                  <div className="min-w-0">
+                    <div className="font-medium">
+                      审阅游戏策划导出稿 (<code className="font-mono text-[10.5px]">exports/</code>)
+                    </div>
+                    <div className="text-[10px] opacity-65 truncate">
+                      {resolvedGameDir
+                        ? `挂载 ${folderBasename(resolvedGameDir)}/exports`
+                        : '打开示范审稿稿（绑定游戏目录后直连 exports/）'}
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="doc-cross-mount-novel"
+                  onClick={handleMountNovelVault}
+                  className="w-full flex items-start gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer hover:bg-slate-500/10"
+                >
+                  <BookMarked className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-400" />
+                  <div className="min-w-0">
+                    <div className="font-medium">审阅小说创作设定/章节库</div>
+                    <div className="text-[10px] opacity-65 truncate">
+                      {resolvedNovelDir
+                        ? `只读挂载 ${folderBasename(resolvedNovelDir)}（保护 .ocstudio/）`
+                        : '示范态直达 02-世界观设定初稿.md 四栏批注'}
+                    </div>
+                  </div>
+                </button>
+              </div>
 
               <div className="my-1 border-t" style={{ borderColor: 'var(--koka-border)' }} />
 

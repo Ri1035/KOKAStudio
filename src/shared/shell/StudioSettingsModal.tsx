@@ -8,8 +8,10 @@ import {
   Copy,
   Eye,
   EyeOff,
+  FolderKanban,
   KeyRound,
   Layers,
+  Link2,
   Minimize2,
   Palette,
   Power,
@@ -18,8 +20,10 @@ import {
   Save,
   Settings,
   ShieldCheck,
+  Sparkles,
   Star,
   Trash2,
+  Unlink,
   Upload,
   X
 } from 'lucide-react';
@@ -48,6 +52,11 @@ import {
   useStudioStore,
   type StudioSettingsSection
 } from './studioStore';
+import {
+  getNovelEntityKindLabel,
+  isDemoIpBundle,
+  useIpWorkspaceStore
+} from '../workspace-link/ipWorkspaceStore';
 
 interface LicenseStatusView {
   edition: string;
@@ -99,6 +108,17 @@ export const StudioSettingsModal: React.FC = () => {
   const [togglingWrites, setTogglingWrites] = useState(false);
   const [promptPreviewOpen, setPromptPreviewOpen] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  // 同 IP 项目包（koka-workspace.json）跨页只读联动状态
+  const ipBundle = useIpWorkspaceStore(s => s.bundle);
+  const novelEntities = useIpWorkspaceStore(s => s.novelEntities);
+  const loadingEntities = useIpWorkspaceStore(s => s.loadingEntities);
+  const pickAndBindIpWorkspace = useIpWorkspaceStore(s => s.pickAndBindIpWorkspace);
+  const enableDemoIpBundle = useIpWorkspaceStore(s => s.enableDemoIpBundle);
+  const unbindIpWorkspace = useIpWorkspaceStore(s => s.unbindIpWorkspace);
+  const refreshNovelEntities = useIpWorkspaceStore(s => s.refreshNovelEntities);
+  const [bindingIpBundle, setBindingIpBundle] = useState(false);
+  const [unbindingIpBundle, setUnbindingIpBundle] = useState(false);
 
   useEffect(() => {
     setAiDraft(aiSettings);
@@ -314,6 +334,57 @@ export const StudioSettingsModal: React.FC = () => {
     setCopiedPrompt(true);
     window.setTimeout(() => setCopiedPrompt(false), 1800);
     showFeedback('ok', '已复制三合一外部 Agent 接入提示词，可直接粘贴给外部 CLI / AI 助手连接本机网关。');
+  };
+
+  const handleBindIpWorkspace = async () => {
+    setBindingIpBundle(true);
+    setNotice(null);
+    try {
+      const bound = await pickAndBindIpWorkspace(true);
+      if (!bound) {
+        return;
+      }
+      if (!isTauri()) {
+        showFeedback(
+          'ok',
+          '当前为浏览器预览模式，已自动开启《纸上港》跨页联动示范包并加载 6 条只读小说实体。'
+        );
+      } else {
+        showFeedback(
+          'ok',
+          `已绑定同 IP 项目包「${bound.projectName}」，游戏画布 @novel:* 跨页引用与文档一键审稿已就绪。`
+        );
+      }
+    } catch (err) {
+      showFeedback('err', `绑定同 IP 项目包失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBindingIpBundle(false);
+    }
+  };
+
+  const handleEnableDemoIpBundle = () => {
+    const demo = enableDemoIpBundle();
+    showFeedback(
+      'ok',
+      `已开启「${demo.projectName}」，已载入 ${useIpWorkspaceStore.getState().novelEntities.length} 条《纸上港》只读示范实体，可立即在游戏构建中测试 @novel:* 引用。`
+    );
+  };
+
+  const handleRefreshNovelEntities = async () => {
+    const list = await refreshNovelEntities();
+    showFeedback('ok', `已刷新小说实体索引，当前可用只读设定共 ${list.length} 条。`);
+  };
+
+  const handleUnbindIpWorkspace = async () => {
+    setUnbindingIpBundle(true);
+    try {
+      await unbindIpWorkspace();
+      showFeedback('ok', '已解绑同 IP 项目包并恢复为独立目录模式（磁盘上的所有文件均原样保留）。');
+    } catch (err) {
+      showFeedback('err', `解绑失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUnbindingIpBundle(false);
+    }
   };
 
   const navItems: { id: StudioSettingsSection; label: string; icon: React.ReactNode }[] = [
@@ -550,6 +621,252 @@ export const StudioSettingsModal: React.FC = () => {
                       );
                     })}
                   </div>
+                </div>
+
+                {/* 3. 同 IP 项目包（koka-workspace.json 跨页只读联动） */}
+                <div
+                  data-testid="ip-workspace-card"
+                  className="p-4 rounded-xl border space-y-3.5"
+                  style={{
+                    backgroundColor: 'var(--koka-bg-canvas)',
+                    borderColor: ipBundle ? 'rgba(16, 185, 129, 0.45)' : 'var(--koka-border)'
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div>
+                      <div className="font-bold text-sm flex items-center gap-1.5">
+                        <Link2
+                          className="w-4 h-4 shrink-0"
+                          style={{ color: ipBundle ? '#10b981' : 'var(--koka-accent)' }}
+                        />
+                        <span>同 IP 项目包（koka-workspace.json 跨页只读联动）</span>
+                      </div>
+                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--koka-text-muted)' }}>
+                        按需将三工作台映射至同一项目根目录，为游戏画布提供只读 <code className="font-mono">@novel:*</code> 设定引用与文档一键审稿。
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
+                        ipBundle
+                          ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-500 dark:text-emerald-300'
+                          : 'border-slate-500/30 bg-slate-500/10'
+                      }`}
+                      style={!ipBundle ? { color: 'var(--koka-text-muted)' } : undefined}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          ipBundle ? 'bg-emerald-400' : 'bg-slate-400'
+                        }`}
+                      />
+                      {ipBundle
+                        ? isDemoIpBundle(ipBundle)
+                          ? '示范联动包已启用'
+                          : '同 IP 联动已启用'
+                        : '独立目录模式（默认）'}
+                    </span>
+                  </div>
+
+                  {!ipBundle ? (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div
+                          className="p-3 rounded-xl border space-y-1"
+                          style={{
+                            backgroundColor: 'var(--koka-bg-surface)',
+                            borderColor: 'var(--koka-border)'
+                          }}
+                        >
+                          <div className="font-semibold text-[11.5px]">独立目录模式（默认）</div>
+                          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--koka-text-muted)' }}>
+                            游戏构建、文档批注、小说创作各自维护独立工作目录，零耦合、不强制目录结构。
+                          </p>
+                        </div>
+                        <div
+                          className="p-3 rounded-xl border space-y-1"
+                          style={{
+                            backgroundColor: 'var(--koka-bg-surface)',
+                            borderColor: 'var(--koka-border)'
+                          }}
+                        >
+                          <div className="font-semibold text-[11.5px] flex items-center gap-1">
+                            <span>同 IP 联动模式</span>
+                            <span className="text-[10px] px-1.5 py-0 rounded bg-amber-500/15 text-amber-500 dark:text-amber-300 font-normal">
+                              只读安全
+                            </span>
+                          </div>
+                          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--koka-text-muted)' }}>
+                            以 <code className="font-mono">koka-workspace.json</code> 关联三个子目录，支持 <code className="font-mono">@novel:*</code> 自动补全、悬停摘要与一键跳页审稿。
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                        <button
+                          type="button"
+                          data-testid="ip-workspace-bind-btn"
+                          disabled={bindingIpBundle}
+                          onClick={() => void handleBindIpWorkspace()}
+                          className="px-3.5 py-2 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 disabled:opacity-50"
+                          style={{ backgroundColor: 'var(--koka-accent)' }}
+                        >
+                          <FolderKanban className="w-3.5 h-3.5" />
+                          <span>
+                            {bindingIpBundle
+                              ? '正在初始化项目包...'
+                              : desktopRuntime
+                                ? '绑定 / 新建同 IP 项目包目录'
+                                : '绑定 / 新建同 IP 项目包目录（桌面端）'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="ip-workspace-demo-btn"
+                          onClick={handleEnableDemoIpBundle}
+                          className="px-3.5 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-amber-500/10 cursor-pointer transition-colors"
+                          style={{
+                            backgroundColor: 'var(--koka-bg-surface)',
+                            borderColor: 'rgba(245, 158, 11, 0.45)',
+                            color: '#f59e0b'
+                          }}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>开启《纸上港》跨页联动示范包</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {/* 项目包概览 */}
+                      <div
+                        className="p-3 rounded-xl border space-y-2.5"
+                        style={{
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          borderColor: 'var(--koka-border)'
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs truncate">{ipBundle.projectName}</div>
+                            <div
+                              className="text-[10.5px] font-mono truncate mt-0.5"
+                              style={{ color: 'var(--koka-text-muted)' }}
+                              title={ipBundle.rootDir}
+                            >
+                              {ipBundle.rootDir}
+                            </div>
+                          </div>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-amber-500/40 bg-amber-500/12 text-amber-600 dark:text-amber-300 shrink-0">
+                            已索引小说实体：{novelEntities.length} 条
+                          </span>
+                        </div>
+
+                        {/* 三子目录映射 */}
+                        <div className="space-y-1.5 text-[11px]">
+                          {[
+                            {
+                              dirKey: 'world-novel/',
+                              role: '小说创作设定与章节库',
+                              path: ipBundle.novelDir
+                            },
+                            {
+                              dirKey: 'game-design/',
+                              role: '游戏构建画布与导出稿',
+                              path: ipBundle.gameDir
+                            },
+                            {
+                              dirKey: 'docs-review/',
+                              role: '文档批注审稿区',
+                              path: ipBundle.docDir
+                            }
+                          ].map(item => (
+                            <div
+                              key={item.dirKey}
+                              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border"
+                              style={{
+                                backgroundColor: 'var(--koka-bg-canvas)',
+                                borderColor: 'var(--koka-border)'
+                              }}
+                            >
+                              <div className="flex items-center gap-2 shrink-0">
+                                <code
+                                  className="font-mono text-[10.5px] px-1.5 py-0.5 rounded"
+                                  style={{
+                                    backgroundColor: 'var(--koka-accent-soft)',
+                                    color: 'var(--koka-accent-text)'
+                                  }}
+                                >
+                                  {item.dirKey}
+                                </code>
+                                <span style={{ color: 'var(--koka-text-muted)' }}>{item.role}</span>
+                              </div>
+                              <span
+                                className="font-mono text-[10.5px] truncate text-right"
+                                style={{ color: item.path ? 'var(--koka-text-main)' : 'var(--koka-text-faint)' }}
+                                title={item.path || '未映射'}
+                              >
+                                {item.path || '未映射'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* 已索引实体预览胶囊 */}
+                        {novelEntities.length > 0 && (
+                          <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                            {novelEntities.slice(0, 6).map(entity => (
+                              <span
+                                key={entity.id}
+                                title={`[${getNovelEntityKindLabel(entity.kind)}] ${entity.summary}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono border border-amber-500/35 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                              >
+                                @novel:{entity.name}
+                              </span>
+                            ))}
+                            {novelEntities.length > 6 && (
+                              <span className="text-[10px]" style={{ color: 'var(--koka-text-muted)' }}>
+                                等 {novelEntities.length} 条
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[11px]" style={{ color: 'var(--koka-text-muted)' }}>
+                          只读索引模式；解绑仅恢复独立目录模式，绝不删除磁盘上的任何文件。
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            data-testid="ip-workspace-refresh-btn"
+                            disabled={loadingEntities}
+                            onClick={() => void handleRefreshNovelEntities()}
+                            className="px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-90 cursor-pointer disabled:opacity-50"
+                            style={{
+                              backgroundColor: 'var(--koka-bg-surface)',
+                              borderColor: 'var(--koka-border-strong)',
+                              color: 'var(--koka-text-main)'
+                            }}
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${loadingEntities ? 'animate-spin' : ''}`} />
+                            <span>{loadingEntities ? '刷新中...' : '刷新索引'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid="ip-workspace-unbind-btn"
+                            disabled={unbindingIpBundle}
+                            onClick={() => void handleUnbindIpWorkspace()}
+                            className="px-3 py-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-500 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-rose-500/20 cursor-pointer disabled:opacity-50"
+                          >
+                            <Unlink className="w-3.5 h-3.5" />
+                            <span>解绑回独立模式</span>
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             )}

@@ -17,9 +17,10 @@ use game_engine::{
     write_asset_to_dir, write_engine_table_with_backup, write_exports_to_dir,
     write_project_with_backup, write_snapshot_to_dir,
 };
+use novel_engine::fast_index::NovelFtsIndex;
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use studio_core::agent_gateway::StudioAgentGateway;
@@ -30,6 +31,10 @@ use studio_core::fs_guard::{
     load_ai_settings_from_dir, load_studio_settings_from_dir, open_directory_in_explorer,
     save_ai_settings_to_dir, save_studio_settings_to_dir, AuthorizedDirs,
 };
+use studio_core::ip_workspace::{
+    authorize_ip_workspace_dirs, load_saved_ip_workspace, normalize_workspace_display_path,
+    open_or_init_ip_workspace, save_saved_ip_workspace,
+};
 use studio_license::{
     activate_license_in_dir, deactivate_license_in_dir, default_dev_license_status,
     load_license_status_from_dir, DEFAULT_PUBLIC_KEY_BYTES,
@@ -38,8 +43,8 @@ use studio_protocol::{
     AgentBridgeCommand, AgentGatewayContextPatch, AgentGatewayInfo, AiSettings, ChatMessage,
     DocFileContent, DocGitCommitEntry, DocGitStatus, DocRootEntry, DocSaveAssetResult,
     DocSaveResult, DocTreeNode, DocTypstCompileResult, ExportResult, ImportedMarkdownFile,
-    LicenseStatus, PickedEngineTableFile, RecentProjectEntry, SaveAssetResult, SnapshotEntry,
-    StudioShellSettings, WorkspaceId,
+    IpWorkspaceBundle, LicenseStatus, NovelEntitySummary, NovelSearchHit, PickedEngineTableFile,
+    RecentProjectEntry, SaveAssetResult, SnapshotEntry, StudioShellSettings, WorkspaceId,
 };
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -79,6 +84,58 @@ fn allow_project_scope(app: &AppHandle, dir_path: &Path) -> Result<(), String> {
     app.asset_protocol_scope()
         .allow_directory(dir_path, true)
         .map_err(|e| format!("注册本地资源访问权限失败: {e}"))
+}
+
+fn allow_ip_workspace_scope(app: &AppHandle, bundle: &IpWorkspaceBundle) -> Result<(), String> {
+    let root = Path::new(&bundle.root_dir);
+    if root.is_dir() {
+        allow_project_scope(app, root)?;
+    }
+    for sub in [&bundle.novel_dir, &bundle.game_dir, &bundle.doc_dir]
+        .into_iter()
+        .flatten()
+    {
+        let p = Path::new(sub);
+        if p.is_dir() {
+            allow_project_scope(app, p)?;
+        }
+    }
+    Ok(())
+}
+
+/// 校验并解析小说只读索引目录：
+/// 1. 若已在 `AuthorizedDirs` 白名单中，直接放行；
+/// 2. 否则校验路径不含 `..` 且为已存在的本地合法目录后允许只读读取。
+fn resolve_novel_vault_read_dir(
+    auth: &AuthorizedDirs,
+    vault_root: &str,
+) -> Result<PathBuf, String> {
+    let trimmed = vault_root.trim();
+    if trimmed.is_empty() {
+        return Err("小说 Vault 目录路径不能为空".to_string());
+    }
+    if let Ok(dir) = auth.ensure(trimmed) {
+        if dir.is_dir() {
+            return Ok(dir);
+        }
+    }
+    let raw = PathBuf::from(trimmed);
+    if raw
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(format!("非法小说 Vault 目录路径（禁止含 ..）: {vault_root}"));
+    }
+    if !raw.exists() || !raw.is_dir() {
+        return Err(format!("小说 Vault 目录不存在或不可访问: {vault_root}"));
+    }
+    let canon = raw
+        .canonicalize()
+        .map_err(|e| format!("无法规范化小说 Vault 目录: {e}"))?;
+    if !canon.is_dir() {
+        return Err(format!("指定路径不是有效目录: {vault_root}"));
+    }
+    Ok(canon)
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -314,6 +371,122 @@ fn core_request_quit(app: AppHandle) {
 #[tauri::command]
 fn core_quit_app(app: AppHandle) {
     app.exit(0);
+}
+
+#[tauri::command]
+async fn core_pick_ip_workspace_dir(
+    app: AppHandle,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("选择同 IP 项目包根目录")
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder.map(|f| f.to_string()));
+        });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("打开同 IP 项目包目录选择框失败: {e}"))?;
+
+    if let Some(dir) = picked {
+        let raw_path = PathBuf::from(&dir);
+        if raw_path.is_dir() {
+            let normalized = normalize_workspace_display_path(&raw_path);
+            let norm_path = PathBuf::from(&normalized);
+            auth.authorize(&norm_path);
+            allow_project_scope(&app, &norm_path)?;
+            return Ok(Some(normalized));
+        }
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+fn core_open_ip_workspace(
+    app: AppHandle,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    gateway: State<'_, StudioAgentGateway>,
+    root_dir: String,
+    project_name: Option<String>,
+    create_subdirs: bool,
+) -> Result<IpWorkspaceBundle, String> {
+    let trimmed = root_dir.trim();
+    if trimmed.is_empty() {
+        return Err("同 IP 项目包根目录不能为空".to_string());
+    }
+    let bundle = open_or_init_ip_workspace(
+        Path::new(trimmed),
+        project_name.as_deref(),
+        create_subdirs,
+    )?;
+    authorize_ip_workspace_dirs(auth.inner().as_ref(), &bundle);
+    allow_ip_workspace_scope(&app, &bundle)?;
+
+    let cfg_dir = app_config_dir_path(&app)?;
+    save_saved_ip_workspace(&cfg_dir, Some(&bundle))?;
+
+    gateway.update_context(AgentGatewayContextPatch {
+        game_dir: bundle.game_dir.clone(),
+        doc_dir: bundle.doc_dir.clone(),
+        novel_dir: bundle.novel_dir.clone(),
+        ..Default::default()
+    });
+    Ok(bundle)
+}
+
+#[tauri::command]
+fn core_get_ip_workspace(
+    app: AppHandle,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+) -> Option<IpWorkspaceBundle> {
+    let cfg_dir = app_config_dir_path(&app).ok()?;
+    let bundle = load_saved_ip_workspace(&cfg_dir)?;
+    authorize_ip_workspace_dirs(auth.inner().as_ref(), &bundle);
+    let _ = allow_ip_workspace_scope(&app, &bundle);
+    Some(bundle)
+}
+
+#[tauri::command]
+fn core_clear_ip_workspace(app: AppHandle) -> Result<(), String> {
+    let cfg_dir = app_config_dir_path(&app)?;
+    save_saved_ip_workspace(&cfg_dir, None)
+}
+
+#[tauri::command]
+async fn novel_list_entities_summary(
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    fts_index: State<'_, NovelFtsIndex>,
+    vault_root: String,
+    kind_filter: Option<String>,
+) -> Result<Vec<NovelEntitySummary>, String> {
+    let root = resolve_novel_vault_read_dir(auth.inner().as_ref(), &vault_root)?;
+    let index = fts_index.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        index.list_entities_summary(&root, kind_filter.as_deref())
+    })
+    .await
+    .map_err(|e| format!("读取小说实体摘要任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn novel_fast_search(
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    fts_index: State<'_, NovelFtsIndex>,
+    vault_root: String,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<NovelSearchHit>, String> {
+    let root = resolve_novel_vault_read_dir(auth.inner().as_ref(), &vault_root)?;
+    let max_hits = match limit {
+        Some(0) => return Ok(Vec::new()),
+        Some(n) => n.min(500),
+        None => 50,
+    };
+    let index = fts_index.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || index.fast_search(&root, &query, max_hits))
+        .await
+        .map_err(|e| format!("执行小说全文检索任务异常: {e}"))?
 }
 
 // ==================== license_* 离线买断授权命令 ====================
@@ -939,6 +1112,7 @@ pub fn run() {
         .manage(Arc::new(AuthorizedDirs::default()))
         .manage(DocWatcherState::default())
         .manage(TypstCache::default())
+        .manage(NovelFtsIndex::default())
         .setup(|app| {
             // 开发期仅输出至 stdout，避免 Windows 未签名二进制写入 %LOCALAPPDATA% 被拦截；
             // 发布版保持默认落盘与轮转；若沙箱或杀软拦截则静默降级不阻断启动。
@@ -988,13 +1162,30 @@ pub fn run() {
                 initial_workspace,
                 initial_game_dir,
                 initial_doc_dir,
+                initial_novel_dir,
                 studio_gateway,
             ) = if let Ok(cfg_dir) = app_config_dir_path(app.handle()) {
                 restore_authorized_paths_from_settings(&cfg_dir, auth_arc.as_ref());
                 restore_authorized_doc_roots(&cfg_dir, auth_arc.as_ref());
+                let saved_ip_workspace = load_saved_ip_workspace(&cfg_dir);
+                if let Some(ref bundle) = saved_ip_workspace {
+                    authorize_ip_workspace_dirs(auth_arc.as_ref(), bundle);
+                    let _ = allow_ip_workspace_scope(app.handle(), bundle);
+                }
                 let shell_settings = load_studio_settings_from_dir(&cfg_dir);
                 let last_game_dir = get_last_project_dir_in_dir(&cfg_dir, auth_arc.as_ref());
                 let last_doc_dir = get_last_doc_root(&cfg_dir, auth_arc.as_ref());
+                let effective_game_dir = saved_ip_workspace
+                    .as_ref()
+                    .and_then(|b| b.game_dir.clone())
+                    .or(last_game_dir);
+                let effective_doc_dir = saved_ip_workspace
+                    .as_ref()
+                    .and_then(|b| b.doc_dir.clone())
+                    .or(last_doc_dir);
+                let effective_novel_dir = saved_ip_workspace
+                    .as_ref()
+                    .and_then(|b| b.novel_dir.clone());
                 let gw = match StudioAgentGateway::start(cfg_dir.clone(), Arc::clone(&auth_arc)) {
                     Ok(gw) => gw,
                     Err(err) => {
@@ -1007,14 +1198,16 @@ pub fn run() {
                 (
                     shell_settings.close_to_tray,
                     shell_settings.default_workspace,
-                    last_game_dir,
-                    last_doc_dir,
+                    effective_game_dir,
+                    effective_doc_dir,
+                    effective_novel_dir,
                     gw,
                 )
             } else {
                 (
                     true,
                     WorkspaceId::Game,
+                    None,
                     None,
                     None,
                     StudioAgentGateway::disabled(Arc::clone(&auth_arc)),
@@ -1030,7 +1223,7 @@ pub fn run() {
                 active_workspace: Some(initial_workspace),
                 game_dir: initial_game_dir,
                 doc_dir: initial_doc_dir,
-                novel_dir: None,
+                novel_dir: initial_novel_dir,
                 writes_enabled: None,
             });
             app.manage(studio_gateway);
@@ -1188,6 +1381,10 @@ pub fn run() {
             core_ai_cancel_stream,
             core_request_quit,
             core_quit_app,
+            core_pick_ip_workspace_dir,
+            core_open_ip_workspace,
+            core_get_ip_workspace,
+            core_clear_ip_workspace,
             license_get_status,
             license_activate,
             license_deactivate,
@@ -1232,6 +1429,8 @@ pub fn run() {
             doc_git_restore_file,
             doc_typst_compile,
             // ── 小说创作工作台（WOC 引擎）────────────────────────────────
+            novel_list_entities_summary,
+            novel_fast_search,
             novel_engine::update_blur_effect,
             novel_engine::init_blur,
             novel_engine::blur_supported,
@@ -1338,5 +1537,38 @@ mod tests {
         assert_eq!(r2.base_url, "http://127.0.0.1:11434/v1");
         assert_eq!(r2.model, "qwen2.5:14b");
         assert!((r2.temperature - 0.2).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn resolve_novel_vault_read_dir_allows_authorized_and_existing_local_dirs() {
+        let dir = std::env::temp_dir().join(format!(
+            "koka_tauri_novel_read_test_{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let auth = AuthorizedDirs::default();
+
+        // 未登记到 AuthorizedDirs 但本地合法存在的目录可只读访问
+        let local_ok = resolve_novel_vault_read_dir(&auth, dir.to_str().unwrap()).unwrap();
+        assert!(local_ok.is_dir());
+
+        // 已登记到 AuthorizedDirs 的目录直接放行
+        auth.authorize(&dir);
+        let auth_ok = resolve_novel_vault_read_dir(&auth, dir.to_str().unwrap()).unwrap();
+        assert!(auth_ok.is_dir());
+
+        // 含 .. 路径组件应被拒绝
+        let bad_rel = format!("{}/../escape", dir.display());
+        assert!(resolve_novel_vault_read_dir(&auth, &bad_rel).is_err());
+
+        // 空路径或不存在目录应被拒绝
+        assert!(resolve_novel_vault_read_dir(&auth, "   ").is_err());
+        assert!(resolve_novel_vault_read_dir(
+            &auth,
+            dir.join("not_exists_dir").to_str().unwrap()
+        )
+        .is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

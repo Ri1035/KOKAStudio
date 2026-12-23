@@ -21,11 +21,14 @@ import {
 } from 'lucide-react';
 import type { ProjectData } from '../types/schema';
 import {
+  buildNovelRefOptions,
   buildRefOptions,
   detectActiveRefQuery,
   filterRefOptions,
   replaceRefTokenAtCursor
 } from '../utils/refOptions';
+import { useIpWorkspaceStore } from '../../../shared/workspace-link/ipWorkspaceStore';
+import { NOVEL_REF_PREFIX } from '../../../shared/workspace-link/novelRefParser';
 import {
   createRichMarkdownExtensions,
   detectActiveSlashQuery,
@@ -114,7 +117,11 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const refOptions = useMemo(() => buildRefOptions(project), [project]);
+  const novelEntities = useIpWorkspaceStore(s => s.novelEntities);
+  const refOptions = useMemo(
+    () => [...buildRefOptions(project), ...buildNovelRefOptions(novelEntities)],
+    [project, novelEntities]
+  );
   const filteredRichRefs = useMemo(
     () => (richRefRange ? filterRefOptions(refOptions, richRefRange.query) : []),
     [refOptions, richRefRange]
@@ -167,9 +174,14 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
       handleClick: (_view, _pos, event) => {
         const target = event.target as HTMLElement | null;
         const chip = target?.closest?.('[data-node-ref]') as HTMLElement | null;
-        if (chip && onJumpToShortId) {
+        if (chip) {
           const refId = chip.getAttribute('data-ref-id');
-          if (refId) {
+          if (refId && refId.startsWith('novel:')) {
+            event.preventDefault();
+            useIpWorkspaceStore.getState().jumpToNovelWorkspace(refId.slice('novel:'.length));
+            return true;
+          }
+          if (refId && onJumpToShortId) {
             event.preventDefault();
             onJumpToShortId(refId);
             return true;
@@ -304,17 +316,21 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
   const applyRichRefChoice = (token: string) => {
     if (!editor) return;
     const range = refStateRef.current.range;
-    const refId = token.replace(/^@/, '');
     const chain = editor.chain().focus();
     if (range) {
       chain.deleteRange({ from: range.from, to: range.to });
     }
-    chain
-      .insertContent([
-        { type: 'nodeRef', attrs: { refId } },
-        { type: 'text', text: ' ' }
-      ])
-      .run();
+    if (token.startsWith(NOVEL_REF_PREFIX)) {
+      chain.insertContent(`${token} `).run();
+    } else {
+      const refId = token.replace(/^@/, '');
+      chain
+        .insertContent([
+          { type: 'nodeRef', attrs: { refId } },
+          { type: 'text', text: ' ' }
+        ])
+        .run();
+    }
     setRichRefRange(null);
   };
 
@@ -606,13 +622,13 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
-            {project && (
+            {(project || novelEntities.length > 0) && (
               <button
                 type="button"
                 onMouseDown={e => e.preventDefault()}
                 onClick={triggerInsertRef}
                 className="px-1.5 py-0.5 rounded text-[10px] font-mono text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/15 flex items-center gap-0.5"
-                title="插入跨画布节点或表格行 @引用"
+                title="插入跨画布节点、表格行或小说 @novel:* 只读引用"
               >
                 <AtSign className="w-3 h-3" />
                 引用
@@ -622,12 +638,12 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
         ) : (
           <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
             <span>Markdown 源码模式</span>
-            {project && (
+            {(project || novelEntities.length > 0) && (
               <button
                 type="button"
                 onClick={triggerInsertRef}
                 className="px-1.5 py-0.5 rounded text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/15 flex items-center gap-0.5"
-                title="插入 @引用"
+                title="插入跨画布节点、表格行或小说 @novel:* 只读引用"
               >
                 <AtSign className="w-3 h-3" />
                 引用

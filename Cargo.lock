@@ -1027,7 +1027,7 @@ dependencies = [
 
 [[package]]
 name = "doc-engine"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -1467,7 +1467,7 @@ dependencies = [
 
 [[package]]
 name = "game-engine"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -2365,7 +2365,7 @@ dependencies = [
 
 [[package]]
 name = "koka-studio"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "doc-engine",
  "game-engine",
@@ -2698,7 +2698,7 @@ dependencies = [
 
 [[package]]
 name = "novel-engine"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4162,7 +4162,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "studio-core"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "futures-util",
  "log",
@@ -4176,7 +4176,7 @@ dependencies = [
 
 [[package]]
 name = "studio-license"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -4188,7 +4188,7 @@ dependencies = [
 
 [[package]]
 name = "studio-protocol"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "serde",
  "serde_json",

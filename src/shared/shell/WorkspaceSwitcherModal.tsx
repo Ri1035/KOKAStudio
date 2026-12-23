@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import {
   ArrowRight,
   Check,
+  Link2,
   Palette,
   Settings,
   Star,
@@ -15,6 +16,7 @@ import {
   type WorkspaceId
 } from '../constants';
 import { useStudioStore } from './studioStore';
+import { useIpWorkspaceStore } from '../workspace-link/ipWorkspaceStore';
 
 export const WorkspaceSwitcherModal: React.FC = () => {
   const switcherOpen = useStudioStore(s => s.switcherOpen);
@@ -25,6 +27,7 @@ export const WorkspaceSwitcherModal: React.FC = () => {
   const switchWorkspace = useStudioStore(s => s.switchWorkspace);
   const setDefaultWorkspace = useStudioStore(s => s.setDefaultWorkspace);
   const openStudioSettings = useStudioStore(s => s.openStudioSettings);
+  const ipBundle = useIpWorkspaceStore(s => s.bundle);
 
   useEffect(() => {
     if (!switcherOpen) return;
@@ -239,7 +242,19 @@ export const WorkspaceSwitcherModal: React.FC = () => {
             borderColor: 'var(--koka-border)'
           }}
         >
-          <div className="flex items-center gap-3" style={{ color: 'var(--koka-text-muted)' }}>
+          <div className="flex items-center gap-3 flex-wrap" style={{ color: 'var(--koka-text-muted)' }}>
+            {ipBundle && (
+              <button
+                type="button"
+                data-testid="switcher-ip-bundle-badge"
+                onClick={() => openStudioSettings('workspaces')}
+                title="点击打开全局设置管理同 IP 项目包"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-emerald-500/40 bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-500/20 transition-colors cursor-pointer max-w-[260px]"
+              >
+                <Link2 className="w-3 h-3 shrink-0" />
+                <span className="truncate">同 IP 联动 · {ipBundle.projectName}</span>
+              </button>
+            )}
             <span>快捷切换：按数字键 <kbd className="font-mono px-1 py-0.5 rounded border border-slate-500/40">1</kbd> / <kbd className="font-mono px-1 py-0.5 rounded border border-slate-500/40">2</kbd> / <kbd className="font-mono px-1 py-0.5 rounded border border-slate-500/40">3</kbd> 或全局 <kbd className="font-mono px-1 py-0.5 rounded border border-slate-500/40">Alt+1~3</kbd></span>
           </div>
 

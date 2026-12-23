@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod agent_http;
+pub mod fast_index;
 pub mod files;
 pub mod journal;
 pub mod open;

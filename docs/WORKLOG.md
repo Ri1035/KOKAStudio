@@ -4,6 +4,19 @@
 
 ---
 
+## 2026-12-23 — `v1.4` Rust FTS5 全文索引与同 IP 项目包跨页联动交付
+
+- **核心交付**：
+  - Rust：`crates/novel-engine/src/fast_index.rs`（SQLite FTS5 + 中文子串双路检索与指纹缓存）+ `crates/studio-core/src/ip_workspace.rs`（`koka-workspace.json` 同 IP 项目包管理器）+ `src-tauri` 6 项异步/白名单新命令。
+  - 前端：`src/shared/workspace-link/{novelRefParser,ipWorkspaceStore}.ts`、`StudioSettingsModal` 同 IP 项目包卡片、`WorkspaceSwitcherModal` 联动徽标、「游戏构建」`@novel:*` 琥珀色只读引用胶囊与点击跨页跳转、「文档批注」跨工作台一键挂载审稿。
+- **自验证记录**：
+  - `npm test`：131 files / 984 tests passed；`npm run build`：0 errors。
+  - `cargo test --workspace`：129 tests passed；`cargo clippy --workspace --all-targets -- -D warnings`：0 warnings。
+  - `npm run verify:clean`：`v1.4` 合规通过。
+  - `ego-browser` 实机验收开启《纸上港》同 IP 联动示范包、切换页联动徽标、文档批注跨工作台快捷审稿菜单零报错。
+
+---
+
 ## 2026-12-23 — `v1.3` 三合一统一 AI 配置、文档审稿助手与本机 Agent 网关交付
 
 - **核心交付**：

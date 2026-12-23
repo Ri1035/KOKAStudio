@@ -357,6 +357,56 @@ pub struct AgentGatewayContextPatch {
     pub writes_enabled: Option<bool>,
 }
 
+// ==================== 同 IP 项目包与小说实体索引协议结构 ====================
+
+fn default_cross_ref_enabled() -> bool {
+    true
+}
+
+/// 同 IP 三合一项目包绑定信息（对应根目录 `koka-workspace.json` 与本地持久化 `ip_workspace.json`）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IpWorkspaceBundle {
+    pub root_dir: String,
+    pub project_name: String,
+    #[serde(default)]
+    pub novel_dir: Option<String>,
+    #[serde(default)]
+    pub game_dir: Option<String>,
+    #[serde(default)]
+    pub doc_dir: Option<String>,
+    #[serde(default = "default_cross_ref_enabled")]
+    pub cross_ref_enabled: bool,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// 小说设定集实体摘要条目（支持角色、事件、国家/势力、世界观、章节与其他）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NovelEntitySummary {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub rel_path: String,
+    pub summary: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub mtime_ms: u64,
+}
+
+/// 小说 FTS5 + 中文子串双路全文检索命中结果。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NovelSearchHit {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub rel_path: String,
+    pub snippet: String,
+    pub score: f64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +595,57 @@ mod tests {
         assert_eq!(patch.doc_dir, None);
         assert_eq!(patch.novel_dir, None);
         assert_eq!(patch.writes_enabled, Some(false));
+    }
+
+    #[test]
+    fn ip_workspace_and_novel_index_protocol_camel_case_roundtrip() {
+        let bundle = IpWorkspaceBundle {
+            root_dir: "C:/IP/StarChronicle".to_string(),
+            project_name: "星海编年史".to_string(),
+            novel_dir: Some("C:/IP/StarChronicle/world-novel".to_string()),
+            game_dir: Some("C:/IP/StarChronicle/game-design".to_string()),
+            doc_dir: Some("C:/IP/StarChronicle/docs-review".to_string()),
+            cross_ref_enabled: true,
+            updated_at: "2026-06-01T12:00:00Z".to_string(),
+        };
+        let b_val = serde_json::to_value(&bundle).unwrap();
+        assert_eq!(b_val["rootDir"], "C:/IP/StarChronicle");
+        assert_eq!(b_val["projectName"], "星海编年史");
+        assert_eq!(b_val["novelDir"], "C:/IP/StarChronicle/world-novel");
+        assert_eq!(b_val["gameDir"], "C:/IP/StarChronicle/game-design");
+        assert_eq!(b_val["docDir"], "C:/IP/StarChronicle/docs-review");
+        assert_eq!(b_val["crossRefEnabled"], true);
+        assert_eq!(b_val["updatedAt"], "2026-06-01T12:00:00Z");
+        let b_parsed: IpWorkspaceBundle = serde_json::from_value(b_val).unwrap();
+        assert_eq!(b_parsed, bundle);
+
+        let entity = NovelEntitySummary {
+            id: "char-001".to_string(),
+            kind: "character".to_string(),
+            name: "艾莉丝".to_string(),
+            rel_path: "characters/alice.md".to_string(),
+            summary: "星辉议会首席法师".to_string(),
+            tags: vec!["主角".to_string(), "法师".to_string()],
+            mtime_ms: 1700000001,
+        };
+        let e_val = serde_json::to_value(&entity).unwrap();
+        assert_eq!(e_val["relPath"], "characters/alice.md");
+        assert_eq!(e_val["mtimeMs"], 1700000001);
+        let e_parsed: NovelEntitySummary = serde_json::from_value(e_val).unwrap();
+        assert_eq!(e_parsed, entity);
+
+        let hit = NovelSearchHit {
+            id: "char-001".to_string(),
+            kind: "character".to_string(),
+            name: "艾莉丝".to_string(),
+            rel_path: "characters/alice.md".to_string(),
+            snippet: "...星辉议会首席法师...".to_string(),
+            score: 1025.5,
+        };
+        let h_val = serde_json::to_value(&hit).unwrap();
+        assert_eq!(h_val["relPath"], "characters/alice.md");
+        assert_eq!(h_val["score"], 1025.5);
+        let h_parsed: NovelSearchHit = serde_json::from_value(h_val).unwrap();
+        assert_eq!(h_parsed, hit);
     }
 }
