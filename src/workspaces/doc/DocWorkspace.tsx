@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { save as saveFileDialog } from '@tauri-apps/plugin-dialog';
 import { AlertTriangle, CheckCircle2, Info, MessageSquareText, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import './doc.css';
@@ -51,7 +52,12 @@ import {
   type DocCrashDraft
 } from './core/docCrashRecovery';
 import { resolveDocImageSrc } from './core/docAssets';
-import { buildAnnotatedHtml, buildZip, placeholderImages } from './core/exportMd';
+import {
+  buildAnnotatedHtml,
+  buildZip,
+  placeholderImages,
+  type AnnotatedHtmlTheme
+} from './core/exportMd';
 import { renderReadingMarkdown } from './core/markdownRender';
 import { WorkspaceGuideModal } from '@studio/shared/guides/WorkspaceGuideModal';
 import { DocPreferencesModal } from './components/DocPreferencesModal';
@@ -1187,38 +1193,109 @@ export const DocWorkspace: React.FC = () => {
     showToast(`已替换全部 ${findMatches.length} 处匹配`, 'success');
   }, [content, findMatches, findQuery, replaceText, showToast]);
 
-  // 导出动作
+  // 导出动作（桌面端优先使用系统原生保存框，浏览器/测试环境回退 Blob 下载）
+  const saveExportOutput = useCallback(
+    async (
+      filename: string,
+      data: string | Uint8Array,
+      mimeType: string,
+      filterName: string,
+      ext: string
+    ): Promise<string | null> => {
+      if (isDesktop) {
+        const picked = await saveFileDialog({
+          defaultPath: filename,
+          filters: [{ name: filterName, extensions: [ext] }]
+        });
+        if (!picked) return null;
+        if (typeof data === 'string') {
+          await invoke<number>('save_text', { path: picked, content: data });
+        } else {
+          await invoke<number>('save_bytes', { path: picked, bytes: Array.from(data) });
+        }
+        return picked;
+      }
+      if (typeof data === 'string') {
+        triggerBrowserDownload(filename, data, mimeType);
+      } else {
+        const copy = new Uint8Array(data.byteLength);
+        copy.set(data);
+        triggerBrowserDownload(filename, copy.buffer, mimeType);
+      }
+      return filename;
+    },
+    [isDesktop]
+  );
+
   const handleExportPlaceholderMd = useCallback(() => {
     const base = activePath ? stripExt(activePath) : 'document';
     const out = placeholderImages(content);
-    triggerBrowserDownload(`${base}-placeholder.md`, out, 'text/markdown;charset=utf-8');
-    showToast(`已导出 ${base}-placeholder.md`, 'success');
-  }, [activePath, content, showToast]);
+    void saveExportOutput(
+      `${base}-placeholder.md`,
+      out,
+      'text/markdown;charset=utf-8',
+      'Markdown 文档',
+      'md'
+    )
+      .then((saved) => {
+        if (saved) showToast(`已导出 ${saved}`, 'success');
+      })
+      .catch((err) => showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error'));
+  }, [activePath, content, saveExportOutput, showToast]);
 
-  const handleExportHtml = useCallback(() => {
-    const base = activePath ? stripExt(activePath) : 'document';
-    const stripped = stripNoteBlocksForReading(content);
-    const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap);
-    const html = buildAnnotatedHtml(base, bodyHtml, notes);
-    triggerBrowserDownload(`${base}-annotated.html`, html, 'text/html;charset=utf-8');
-    showToast(`已导出自包含 HTML：${base}-annotated.html`, 'success');
-  }, [activePath, content, notes, showToast]);
+  const handleExportHtml = useCallback(
+    (themeOverride?: AnnotatedHtmlTheme) => {
+      const base = activePath ? stripExt(activePath) : 'document';
+      const stripped = stripNoteBlocksForReading(content);
+      const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap, (src) =>
+        resolveDocImageSrc(src, rootDir, activePath)
+      );
+      const chosenTheme: AnnotatedHtmlTheme =
+        themeOverride ?? (useStudioStore.getState().colorMode === 'dark' ? 'dark' : 'light');
+      const html = buildAnnotatedHtml(base, bodyHtml, notes, { theme: chosenTheme });
+      const themeLabel =
+        chosenTheme === 'dark' ? '暗黑版' : chosenTheme === 'paper' ? '印刷纸张版' : '浅色版';
+      void saveExportOutput(
+        `${base}-annotated-${chosenTheme}.html`,
+        html,
+        'text/html;charset=utf-8',
+        'HTML 审稿文档',
+        'html'
+      )
+        .then((saved) => {
+          if (saved) showToast(`已导出自包含 HTML（${themeLabel}）：${saved}`, 'success');
+        })
+        .catch((err) => showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error'));
+    },
+    [activePath, content, isDesktop, notes, rootDir, saveExportOutput, showToast]
+  );
 
   const handleExportZip = useCallback(() => {
     const base = activePath ? stripExt(activePath) : 'document';
     const stripped = stripNoteBlocksForReading(content);
-    const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap);
-    const html = buildAnnotatedHtml(base, bodyHtml, notes);
+    const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap, (src) =>
+      resolveDocImageSrc(src, rootDir, activePath)
+    );
+    const chosenTheme: AnnotatedHtmlTheme =
+      useStudioStore.getState().colorMode === 'dark' ? 'dark' : 'light';
+    const html = buildAnnotatedHtml(base, bodyHtml, notes, { theme: chosenTheme });
     const encoder = new TextEncoder();
     const zipBytes = buildZip([
       { name: `${base}.md`, data: encoder.encode(content) },
       { name: `${base}-annotated.html`, data: encoder.encode(html) }
     ]);
-    const copy = new Uint8Array(zipBytes.byteLength);
-    copy.set(zipBytes);
-    triggerBrowserDownload(`${base}-bundle.zip`, copy.buffer, 'application/zip');
-    showToast(`已导出归档包：${base}-bundle.zip`, 'success');
-  }, [activePath, content, notes, showToast]);
+    void saveExportOutput(
+      `${base}-bundle.zip`,
+      zipBytes,
+      'application/zip',
+      '归档压缩包',
+      'zip'
+    )
+      .then((saved) => {
+        if (saved) showToast(`已导出归档包：${saved}`, 'success');
+      })
+      .catch((err) => showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error'));
+  }, [activePath, content, isDesktop, notes, rootDir, saveExportOutput, showToast]);
 
   // 文件树 CRUD 操作
   const handleToggleFavorite = useCallback(

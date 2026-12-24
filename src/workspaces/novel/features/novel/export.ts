@@ -35,9 +35,11 @@ export interface NovelExportChapter {
   /** 1 = 卷/章，2 = 节 …（按树深度） */
   depth: number
   text: string
+  /** 章节大纲/备注（导出可选附带） */
+  outline?: string
   /**
    * 章内插图（`imageBlock.src`，库内相对路径或 data URL），按正文顺序。
-   * 纯文本 / TXT / 分页预览不显示；Word 导出据此把图写进 `word/media/`。
+   * 纯文本 / TXT / 分页预览不显示；Word / EPUB 导出据此内嵌图片。
    */
   images?: string[]
 }
@@ -148,13 +150,30 @@ function collect(
   for (const node of nodes) {
     const text = chapterText(node.entry, markdown)
     const images = chapterImages(node.entry)
-    out.push(
-      images.length > 0
-        ? { title: node.entry.title, depth, text, images }
-        : { title: node.entry.title, depth, text },
-    )
+    const outline = node.entry.chapterOutline?.trim()
+    const item: NovelExportChapter = { title: node.entry.title, depth, text }
+    if (outline) item.outline = outline
+    if (images.length > 0) item.images = images
+    out.push(item)
     if (node.children.length > 0) collect(node.children, depth + 1, out, markdown)
   }
+}
+
+/** 根据导出开关决定是否在各章开头附带章节大纲摘要（用于 PDF/PNG 翻页与文本导出共用）。 */
+export function applyChapterOutlines(
+  chapters: readonly NovelExportChapter[],
+  includeOutline: boolean,
+): NovelExportChapter[] {
+  if (!includeOutline) return [...chapters]
+  return chapters.map((chapter) => {
+    const outline = chapter.outline?.trim()
+    if (!outline) return chapter
+    const prefix = `【章节大纲】${outline}`
+    return {
+      ...chapter,
+      text: chapter.text.trim() ? `${prefix}\n\n${chapter.text}` : prefix,
+    }
+  })
 }
 
 /**
@@ -173,23 +192,54 @@ export function flattenNovel(
 }
 
 /** Markdown：书名 `#`，卷 `##`，章 `###` …（层级从书名下一档开始，最多 6 级） */
-export function toMarkdown(chapters: NovelExportChapter[], options: { title?: string } = {}): string {
+export function toMarkdown(
+  chapters: NovelExportChapter[],
+  options: { title?: string; author?: string; synopsis?: string; includeToc?: boolean; includeOutline?: boolean } = {},
+): string {
   const parts: string[] = []
   if (options.title) parts.push(`# ${options.title}`)
+  if (options.author?.trim()) parts.push(`> 作者：${options.author.trim()}`)
+  if (options.synopsis?.trim()) parts.push(options.synopsis.trim())
+  if (options.includeToc && chapters.length > 0) {
+    const tocLines = ['## 目录', '']
+    for (const chapter of chapters) {
+      const indent = '  '.repeat(Math.max(0, chapter.depth - 1))
+      tocLines.push(`${indent}- ${chapter.title}`)
+    }
+    parts.push(tocLines.join('\n'))
+  }
   for (const chapter of chapters) {
     const level = Math.min(6, chapter.depth + 1)
     parts.push(`${'#'.repeat(level)} ${chapter.title}`)
+    if (options.includeOutline && chapter.outline?.trim()) {
+      parts.push(`> 大纲：${chapter.outline.trim()}`)
+    }
     if (chapter.text) parts.push(chapter.text)
   }
   return parts.join('\n\n').replace(/\n{3,}/g, '\n\n') + '\n'
 }
 
 /** TXT：投稿最常用的形态 —— 标题空一行，正文按段，章节之间空两行 */
-export function toTxt(chapters: NovelExportChapter[], options: { title?: string } = {}): string {
+export function toTxt(
+  chapters: NovelExportChapter[],
+  options: { title?: string; author?: string; includeToc?: boolean; includeOutline?: boolean } = {},
+): string {
   const parts: string[] = []
   if (options.title) parts.push(options.title)
+  if (options.author?.trim()) parts.push(`作者：${options.author.trim()}`)
+  if (options.includeToc && chapters.length > 0) {
+    const tocLines = ['【目录】']
+    for (const chapter of chapters) {
+      const indent = '  '.repeat(Math.max(0, chapter.depth - 1))
+      tocLines.push(`${indent}${chapter.title}`)
+    }
+    parts.push(tocLines.join('\n'))
+  }
   for (const chapter of chapters) {
     parts.push(chapter.title)
+    if (options.includeOutline && chapter.outline?.trim()) {
+      parts.push(`【大纲】${chapter.outline.trim()}`)
+    }
     if (chapter.text) parts.push(chapter.text)
   }
   return parts.join('\n\n') + '\n'

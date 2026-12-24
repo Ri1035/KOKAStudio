@@ -2,6 +2,26 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.1 (2026-12-24)
+
+### 高保真多格式导出与排版体验深化（保持轻小说精简模式）
+- **小说创作：整书高保真 EPUB 3.0 / 印刷级 Word / PDF 模板升级**：
+  - 新建零依赖标准 EPUB 3.0 电子书生成器 [epub.ts](src/workspaces/novel/features/novel/epub.ts)（复用 store-only ZIP，严格首条目无压缩 `mimetype`，完整包含 `META-INF/container.xml`、`OEBPS/content.opf`、`nav.xhtml` + `toc.ncx` 双目录、中文排版 CSS、封面页、扉页简介、可选正文目录、可选章节大纲卡片与章内插图打包）。
+  - 增强 [export.ts](src/workspaces/novel/features/novel/export.ts)、[docx.ts](src/workspaces/novel/features/novel/docx.ts) 与 [preview-doc.ts](src/workspaces/novel/features/novel/preview-doc.ts)：新增「封面与扉页」「章节目录」「章首附带章节大纲」「卷章另起一页」配置与实时预览同步。
+  - 升级 [NovelPanel.tsx](src/workspaces/novel/components/shared/export/NovelPanel.tsx)：新增 `EPUB` 格式（`PNG / PDF / EPUB / Word / MD / TXT` 六格式全齐），全格式桌面端升级为原生保存对话框 + Rust `save_bytes` 直接落盘。
+- **游戏构建：画布高清矢量/长图导出、分组策划书与外部表逐格差异对比**：
+  - 新建 [canvasVisualExporter.ts](src/workspaces/game/utils/canvasVisualExporter.ts)：按真实画布坐标导出完整高清无损 `.svg` 矢量图与 2x 超清 `.png` 长图（不受视口缩放裁切，完整呈现分组框、节点卡片、红线锁、连线与标签，适配明暗配色）。
+  - 升级 [markdownExporter.ts](src/workspaces/game/utils/markdownExporter.ts)：新增 `buildGroupedDesignDocMarkdown` 按「画布 → 分组框 → 节点」一键生成带目录与进度汇总表的结构化策划说明书 `DESIGN_DOC.md`。
+  - 升级 [TopToolbar.tsx](src/workspaces/game/components/TopToolbar.tsx)、[useProjectIO.ts](src/workspaces/game/hooks/useProjectIO.ts) 与 [App.tsx](src/workspaces/game/App.tsx) 统一「导出」复合菜单。
+  - 升级 [TableEngineSyncBar.tsx](src/workspaces/game/components/TableEngineSyncBar.tsx)：外部 JSON/CSV 同步差异弹窗新增「逐单元格对照表 / 卡片摘要」切换、按类型筛选（全部/修改/新增/删除）、展开全部明细与一键复制差异摘要。
+- **文档批注：自包含 HTML 三主题定制与 Typst 报错行号直达定位**：
+  - 升级 [exportMd.ts](src/workspaces/doc/core/exportMd.ts)、[DocTopBar.tsx](src/workspaces/doc/components/DocTopBar.tsx) 与 [DocWorkspace.tsx](src/workspaces/doc/DocWorkspace.tsx)：支持「浅色版 / 暗黑版 / 印刷纸张版（含 `@media print` 防分页截断）」三套自包含 HTML 审稿模板，导出后离线双击仍可即时切换版式与打印，并全面接入桌面端原生保存框。
+  - 新建 [typstDiagnostics.ts](src/workspaces/doc/core/typstDiagnostics.ts) 并升级 [DocTypstView.tsx](src/workspaces/doc/components/DocTypstView.tsx)：解析 Typst CLI 多条错误/告警行列号与建议，左侧源码区新增同步滚动行号槽与错误行高亮，右侧点击任意诊断直达并选中源码出错行。
+
+### 测试与验证
+- 前端 Vitest 提升至 **138 文件 / 1,024 项单测全绿**（新增 [exportAndTypst.test.ts](tests/v21/exportAndTypst.test.ts) 5 项全覆盖单测）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust 桌面端 `cargo test --workspace` **136 / 136 单测全绿**，`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**；`npm run verify:clean` 合规通过（`v2.1`）。
+
 ## v2.0 (2026-12-24)
 
 ### 随软件分发全功能示例包 · 三工作台内部联动根治 · 小说纯桌面端整合 · 精品 README

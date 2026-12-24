@@ -4,6 +4,19 @@
 
 ---
 
+## 2026-12-24 — `v2.1` 高保真多格式导出与排版体验深化（保持轻小说精简模式）
+
+- **专项计划外置**：编写 [docs/V21-V22-PLAN.md](V21-V22-PLAN.md)，明确保持原 `WOC-Studio-Ri` 轻小说精简模式、跨页同 IP 联动与买断上线保持占位。
+- **核心落地内容**：
+  - **小说创作**：新增零依赖标准 EPUB 3.0 电子书生成器（`features/novel/epub.ts`），增强 DOCX/PDF/MD/TXT 封面扉页、目录页、章节大纲附带与卷章分页配置并实时反映于左侧预览，全格式升级为桌面端原生保存框落盘（`save_bytes`）。
+  - **游戏构建**：新增全画布无损矢量 SVG 与 2x 高清 PNG 长图导出（`utils/canvasVisualExporter.ts`），新增按分组框生成结构化策划书 `DESIGN_DOC.md`，升级外部 JSON/CSV 同步弹窗为逐单元格对照表 + 变更筛选 + 展开全部 + 摘要复制。
+  - **文档批注**：升级自包含 HTML 导出支持「浅色 / 暗黑 / 印刷纸张」三套主题与离线切肤/打印栏并接入桌面原生保存框；新增 `typstDiagnostics.ts` 与带行号槽/错误行高亮的 `DocTypstView`，支持点击编译诊断直达源码出错行。
+- **自验证记录**：
+  - `npm test`：**138 files / 1,024 tests passed**（新增 `tests/v21/exportAndTypst.test.ts` 5 项）；`tsc --noEmit` & `npm run build`：0 errors。
+  - `cargo test --workspace`：**136 tests passed**；`cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**；`npm run verify:clean`：`v2.1` 通过。
+
+---
+
 ## 2026-12-24 — `v2.0` 随包全功能示例（`examples/`）、三工作台联动根治、小说纯桌面端整合与精品 README 交付
 
 - **专项计划外置与文档升级**：编写 [docs/V20-PLAN.md](V20-PLAN.md)，全面重构美化 [README.md](../README.md)，并在 [docs/ROADMAP.md](ROADMAP.md) 更新桌面端直调纪律与 `v2.1` ~ `v2.3` 下一阶段演进规划。

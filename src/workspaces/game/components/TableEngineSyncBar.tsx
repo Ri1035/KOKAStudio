@@ -2,10 +2,13 @@ import React, { useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  Copy,
   Database,
   FilePlus2,
   FolderOpen,
   Link2Off,
+  List,
+  Table2,
   X
 } from 'lucide-react';
 import { fsAdapter } from '../adapters/fsAdapter';
@@ -63,6 +66,9 @@ export const TableEngineSyncBar: React.FC<TableEngineSyncBarProps> = ({
     return /\.(json|csv)$/i.test(clean) ? `data/${clean}` : `data/${clean}.json`;
   });
   const [preview, setPreview] = useState<PendingSyncPreview | null>(null);
+  const [diffViewMode, setDiffViewMode] = useState<'table' | 'cards'>('table');
+  const [diffFilter, setDiffFilter] = useState<'all' | 'modified' | 'added' | 'removed'>('all');
+  const [showAllDiffRows, setShowAllDiffRows] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const handlePickExistingFile = async () => {
@@ -420,21 +426,65 @@ export const TableEngineSyncBar: React.FC<TableEngineSyncBarProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap text-[11px]">
-                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-medium">
-                  + 新增行 {preview.diff.addedRows.length}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 font-medium">
-                  ~ 修改行 {preview.diff.modifiedRows.length}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-300 font-medium">
-                  - 删除行 {preview.diff.removedRows.length}
-                </span>
-                {(preview.diff.addedColumns.length > 0 || preview.diff.removedColumns.length > 0) && (
-                  <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-medium">
-                    列变化 +{preview.diff.addedColumns.length} / -{preview.diff.removedColumns.length}
-                  </span>
-                )}
+              <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      { id: 'all', label: `全部 (${preview.diff.addedRows.length + preview.diff.modifiedRows.length + preview.diff.removedRows.length})`, cls: 'bg-slate-500/15 text-slate-600 dark:text-slate-300' },
+                      { id: 'modified', label: `~ 修改 ${preview.diff.modifiedRows.length}`, cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' },
+                      { id: 'added', label: `+ 新增 ${preview.diff.addedRows.length}`, cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
+                      { id: 'removed', label: `- 删除 ${preview.diff.removedRows.length}`, cls: 'bg-rose-500/15 text-rose-600 dark:text-rose-300' }
+                    ] as const
+                  ).map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setDiffFilter(tab.id)}
+                      className={`px-2 py-0.5 rounded font-medium cursor-pointer transition-opacity ${tab.cls} ${
+                        diffFilter === tab.id ? 'ring-1 ring-current opacity-100' : 'opacity-70 hover:opacity-100'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                  {(preview.diff.addedColumns.length > 0 || preview.diff.removedColumns.length > 0) && (
+                    <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-medium">
+                      列 +{preview.diff.addedColumns.length} / -{preview.diff.removedColumns.length}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setDiffViewMode(prev => (prev === 'table' ? 'cards' : 'table'))}
+                    className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-200/60 dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                    title="切换逐单元格对照表 / 卡片摘要视图"
+                  >
+                    {diffViewMode === 'table' ? <List className="w-3 h-3" /> : <Table2 className="w-3 h-3" />}
+                    <span>{diffViewMode === 'table' ? '卡片视图' : '逐格对照'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lines = [
+                        `数据表差异摘要：${preview.binding.filePath} (${preview.direction === 'pull' ? '磁盘 -> 画布' : '画布 -> 磁盘'})`,
+                        `新增行 ${preview.diff.addedRows.length} | 修改行 ${preview.diff.modifiedRows.length} | 删除行 ${preview.diff.removedRows.length}`,
+                        ...preview.diff.modifiedRows.flatMap(r =>
+                          r.changes.map(c => `[修改] ${r.key}.${c.column}: ${c.before || '∅'} -> ${c.after || '∅'}`)
+                        ),
+                        ...preview.diff.addedRows.map(r => `[新增] ${r.key}: ${r.preview}`),
+                        ...preview.diff.removedRows.map(r => `[删除] ${r.key}: ${r.preview}`)
+                      ];
+                      void navigator.clipboard?.writeText(lines.join('\n')).then(() => onNotify('已复制差异对照摘要', 2200));
+                    }}
+                    className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-200/60 dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                    title="复制文本差异摘要"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>复制</span>
+                  </button>
+                </div>
               </div>
 
               {(preview.diff.addedColumns.length > 0 || preview.diff.removedColumns.length > 0) && (
@@ -452,38 +502,129 @@ export const TableEngineSyncBar: React.FC<TableEngineSyncBarProps> = ({
                 </div>
               )}
 
-              <div className="space-y-1.5 max-h-60 overflow-y-auto font-mono text-[11px]">
-                {preview.diff.modifiedRows.slice(0, 20).map(item => (
-                  <div
-                    key={`mod_${item.key}`}
-                    className="p-2 rounded bg-amber-500/[0.07] border border-amber-500/25 space-y-0.5"
-                  >
-                    <div className="font-semibold text-amber-600 dark:text-amber-300">[修改] {item.key}</div>
-                    {item.changes.map(ch => (
-                      <div key={ch.column} className="pl-2 text-slate-600 dark:text-slate-300 break-all">
-                        {ch.column}: <span className="line-through text-rose-400">{ch.before || '∅'}</span>{' '}
-                        → <span className="text-emerald-500 font-semibold">{ch.after || '∅'}</span>
+              {(() => {
+                const limit = showAllDiffRows ? Infinity : 40;
+                const modRows = diffFilter === 'all' || diffFilter === 'modified' ? preview.diff.modifiedRows : [];
+                const addRows = diffFilter === 'all' || diffFilter === 'added' ? preview.diff.addedRows : [];
+                const remRows = diffFilter === 'all' || diffFilter === 'removed' ? preview.diff.removedRows : [];
+                const cellEntries = [
+                  ...modRows.flatMap(item =>
+                    item.changes.map(ch => ({
+                      kind: 'modified' as const,
+                      key: item.key,
+                      column: ch.column,
+                      before: ch.before || '∅',
+                      after: ch.after || '∅'
+                    }))
+                  ),
+                  ...addRows.map(item => ({
+                    kind: 'added' as const,
+                    key: item.key,
+                    column: '整行',
+                    before: '—',
+                    after: item.preview
+                  })),
+                  ...remRows.map(item => ({
+                    kind: 'removed' as const,
+                    key: item.key,
+                    column: '整行',
+                    before: item.preview,
+                    after: '—'
+                  }))
+                ];
+                const shownCells = cellEntries.slice(0, limit);
+                const hasMore = cellEntries.length > shownCells.length;
+
+                return diffViewMode === 'table' ? (
+                  <div className="space-y-1.5">
+                    <div className="max-h-64 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                      <table className="w-full text-left border-collapse font-mono text-[11px]">
+                        <thead className="sticky top-0 bg-slate-100 dark:bg-[#0d1117] border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                          <tr>
+                            <th className="px-2 py-1.5 w-14">类型</th>
+                            <th className="px-2 py-1.5">行/主键</th>
+                            <th className="px-2 py-1.5">列名</th>
+                            <th className="px-2 py-1.5">变更前</th>
+                            <th className="px-2 py-1.5">变更后</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
+                          {shownCells.map((entry, idx) => (
+                            <tr
+                              key={`${entry.kind}_${entry.key}_${entry.column}_${idx}`}
+                              className={
+                                entry.kind === 'added'
+                                  ? 'bg-emerald-500/[0.06]'
+                                  : entry.kind === 'removed'
+                                    ? 'bg-rose-500/[0.06]'
+                                    : 'bg-amber-500/[0.05]'
+                              }
+                            >
+                              <td className="px-2 py-1 font-semibold whitespace-nowrap">
+                                {entry.kind === 'added' ? (
+                                  <span className="text-emerald-600 dark:text-emerald-400">新增</span>
+                                ) : entry.kind === 'removed' ? (
+                                  <span className="text-rose-500">删除</span>
+                                ) : (
+                                  <span className="text-amber-600 dark:text-amber-400">修改</span>
+                                )}
+                              </td>
+                              <td className="px-2 py-1 font-semibold break-all">{entry.key}</td>
+                              <td className="px-2 py-1 text-slate-500 break-all">{entry.column}</td>
+                              <td className="px-2 py-1 text-rose-500/90 line-through break-all">{entry.before}</td>
+                              <td className="px-2 py-1 text-emerald-600 dark:text-emerald-400 font-semibold break-all">
+                                {entry.after}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {hasMore && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllDiffRows(true)}
+                        className="text-[11px] text-indigo-500 hover:underline cursor-pointer"
+                      >
+                        展开剩余 {cellEntries.length - shownCells.length} 项差异明细…
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto font-mono text-[11px]">
+                    {modRows.slice(0, limit).map(item => (
+                      <div
+                        key={`mod_${item.key}`}
+                        className="p-2 rounded bg-amber-500/[0.07] border border-amber-500/25 space-y-0.5"
+                      >
+                        <div className="font-semibold text-amber-600 dark:text-amber-300">[修改] {item.key}</div>
+                        {item.changes.map(ch => (
+                          <div key={ch.column} className="pl-2 text-slate-600 dark:text-slate-300 break-all">
+                            {ch.column}: <span className="line-through text-rose-400">{ch.before || '∅'}</span>{' '}
+                            → <span className="text-emerald-500 font-semibold">{ch.after || '∅'}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    {addRows.slice(0, limit).map(item => (
+                      <div
+                        key={`add_${item.key}`}
+                        className="p-2 rounded bg-emerald-500/[0.07] border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 break-all"
+                      >
+                        [新增] {item.key} — {item.preview}
+                      </div>
+                    ))}
+                    {remRows.slice(0, limit).map(item => (
+                      <div
+                        key={`rem_${item.key}`}
+                        className="p-2 rounded bg-rose-500/[0.07] border border-rose-500/25 text-rose-600 dark:text-rose-300 break-all"
+                      >
+                        [移除] {item.key} — {item.preview}
                       </div>
                     ))}
                   </div>
-                ))}
-                {preview.diff.addedRows.slice(0, 15).map(item => (
-                  <div
-                    key={`add_${item.key}`}
-                    className="p-2 rounded bg-emerald-500/[0.07] border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 break-all"
-                  >
-                    [新增] {item.key} — {item.preview}
-                  </div>
-                ))}
-                {preview.diff.removedRows.slice(0, 15).map(item => (
-                  <div
-                    key={`rem_${item.key}`}
-                    className="p-2 rounded bg-rose-500/[0.07] border border-rose-500/25 text-rose-600 dark:text-rose-300 break-all"
-                  >
-                    [移除] {item.key} — {item.preview}
-                  </div>
-                ))}
-              </div>
+                );
+              })()}
 
               {preview.direction === 'push' && preview.targetFileExists && (
                 <div className="text-[11px] text-slate-400">

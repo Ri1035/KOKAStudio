@@ -346,3 +346,101 @@ export function buildAgentExportPackage(project: ProjectData): AgentExportResult
 
   return { files, newSnapshot, changedSummary: { added, modified, removed } };
 }
+
+/**
+ * 按「画布 → 分组框 → 节点」层级生成结构化章节策划说明书（单文件 Markdown），
+ * 含全书目录、状态统计总览、分组归类、节点正文与参数表格，适合策划评审与归档。
+ */
+export function buildGroupedDesignDocMarkdown(
+  project: ProjectData,
+  options: { includeStatusSummary?: boolean; exportedAt?: string } = {}
+): string {
+  const exportedAt = options.exportedAt ?? new Date().toISOString();
+  const lines: string[] = [
+    `# ${project.name} — 结构化策划说明书`,
+    '',
+    `- **项目版本**：\`${project.version}\``,
+    `- **导出时间**：${exportedAt}`,
+    `- **画布数量**：${project.canvases.length}`,
+    ''
+  ];
+
+  // 状态统计汇总
+  const allContentNodes = project.canvases.flatMap(c => c.nodes.filter(n => !isGroupNode(n)));
+  if (options.includeStatusSummary !== false && allContentNodes.length > 0) {
+    const statusCounts = new Map<string, number>();
+    let lockedCount = 0;
+    for (const node of allContentNodes) {
+      const label = DEV_STATUS_META[node.data.status]?.label ?? node.data.status;
+      statusCounts.set(label, (statusCounts.get(label) ?? 0) + 1);
+      if (node.data.locked) lockedCount += 1;
+    }
+    lines.push('## 策划进度总览', '');
+    lines.push('| 指标 | 统计 |', '| --- | --- |');
+    lines.push(`| 总模块节点数 | ${allContentNodes.length} |`);
+    lines.push(`| 红线锁定规格 | ${lockedCount} |`);
+    for (const [statusLabel, count] of statusCounts.entries()) {
+      lines.push(`| ${statusLabel} | ${count} |`);
+    }
+    lines.push('');
+  }
+
+  // 全书章节目录
+  lines.push('## 目录', '');
+  project.canvases.forEach((canvas, ci) => {
+    lines.push(`${ci + 1}. **${canvas.name}**`);
+    const groups = canvas.nodes.filter(isGroupNode);
+    const ungrouped = canvas.nodes.filter(n => !isGroupNode(n) && !n.parentId);
+    groups.forEach((g, gi) => {
+      const members = canvas.nodes.filter(n => !isGroupNode(n) && n.parentId === g.id);
+      lines.push(`   - ${ci + 1}.${gi + 1} ${g.data.title}（${members.length} 个模块）`);
+    });
+    if (ungrouped.length > 0) {
+      lines.push(`   - 独立模块（${ungrouped.length} 个）`);
+    }
+  });
+  lines.push('');
+
+  // 正文：按画布 → 分组框 → 成员节点逐章展开
+  project.canvases.forEach((canvas, ci) => {
+    const nodeMap = new Map<string, GameNode>(canvas.nodes.map(n => [n.id, n]));
+    const groups = canvas.nodes.filter(isGroupNode);
+    const groupedNodeIds = new Set<string>();
+
+    lines.push('---', '', `## 第 ${ci + 1} 章 · ${canvas.name}`, '');
+
+    groups.forEach((group, gi) => {
+      const members = canvas.nodes
+        .filter(n => !isGroupNode(n) && n.parentId === group.id)
+        .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+      members.forEach(m => groupedNodeIds.add(m.id));
+      lines.push(`### ${ci + 1}.${gi + 1} 分组：${group.data.title}`, '');
+      if (members.length === 0) {
+        lines.push('_（此分组当前暂无成员节点）_', '');
+        return;
+      }
+      members.forEach(member => {
+        const md = buildNodeMarkdown(member, canvas, nodeMap, project.canvases)
+          .replace(/^## /gm, '#### ')
+          .replace(/^### /gm, '##### ');
+        lines.push(md, '');
+      });
+    });
+
+    const ungrouped = canvas.nodes
+      .filter(n => !isGroupNode(n) && !groupedNodeIds.has(n.id))
+      .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+
+    if (ungrouped.length > 0) {
+      lines.push(groups.length > 0 ? `### ${ci + 1}.${groups.length + 1} 独立模块` : `### ${ci + 1}.1 独立模块`, '');
+      ungrouped.forEach(node => {
+        const md = buildNodeMarkdown(node, canvas, nodeMap, project.canvases)
+          .replace(/^## /gm, '#### ')
+          .replace(/^### /gm, '##### ');
+        lines.push(md, '');
+      });
+    }
+  });
+
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}

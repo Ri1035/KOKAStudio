@@ -5,6 +5,8 @@ import {
   ChevronDown,
   ExternalLink,
   FileDown,
+  FileImage,
+  FileText,
   FileUp,
   FolderKanban,
   FolderOpen,
@@ -50,6 +52,9 @@ interface TopToolbarProps {
   onSaveProject: () => void;
   onImportMarkdown: () => void;
   onExportMarkdown: () => void;
+  onExportGroupedDesignDoc?: () => void;
+  onExportCanvasSvg?: () => void;
+  onExportCanvasPng?: () => void;
   onOpenSearch: () => void;
   onAutoLayout: () => void;
   onOpenSnapshots: () => void;
@@ -75,6 +80,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onSaveProject,
   onImportMarkdown,
   onExportMarkdown,
+  onExportGroupedDesignDoc,
+  onExportCanvasSvg,
+  onExportCanvasPng,
   onOpenSearch,
   onAutoLayout,
   onOpenSnapshots,
@@ -97,11 +105,13 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const exportRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!moreOpen && !workspaceOpen) return;
+    if (!moreOpen && !workspaceOpen && !exportOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (moreOpen && moreRef.current && !moreRef.current.contains(target)) {
@@ -110,11 +120,15 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       if (workspaceOpen && workspaceRef.current && !workspaceRef.current.contains(target)) {
         setWorkspaceOpen(false);
       }
+      if (exportOpen && exportRef.current && !exportRef.current.contains(target)) {
+        setExportOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMoreOpen(false);
         setWorkspaceOpen(false);
+        setExportOpen(false);
       }
     };
     window.addEventListener('mousedown', onPointerDown);
@@ -123,7 +137,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [moreOpen, workspaceOpen]);
+  }, [moreOpen, workspaceOpen, exportOpen]);
 
   const folderShortName = projectDir
     ? projectDir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || projectDir
@@ -429,15 +443,87 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           <span className="hidden xl:inline">助手</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onExportMarkdown}
-          className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1 shadow whitespace-nowrap shrink-0"
-          aria-label="导出 Markdown"
-        >
-          <FileDown className="w-3.5 h-3.5 shrink-0" />
-          <span>导出 MD</span>
-        </button>
+        <div ref={exportRef} className="relative shrink-0">
+          <button
+            type="button"
+            data-testid="game-export-menu-btn"
+            onClick={() => setExportOpen(prev => !prev)}
+            className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1 shadow whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label="导出选项"
+          >
+            <FileDown className="w-3.5 h-3.5 shrink-0" />
+            <span>导出</span>
+            <ChevronDown className="w-3 h-3 opacity-80 shrink-0" />
+          </button>
+
+          {exportOpen && (
+            <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-white dark:bg-[#161b22] border border-slate-300 dark:border-slate-700 shadow-2xl p-1.5 space-y-0.5 z-50 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setExportOpen(false);
+                  onExportMarkdown();
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg hover:bg-indigo-500/15 text-left flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <FileDown className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                <div>
+                  <div className="font-medium">导出 Agent 规格包 (MD)</div>
+                  <div className="text-[10px] text-slate-400">按画布拆分 INDEX + 变更单</div>
+                </div>
+              </button>
+              {onExportGroupedDesignDoc && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onExportGroupedDesignDoc();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg hover:bg-indigo-500/15 text-left flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="font-medium">按分组导出策划书 (MD)</div>
+                    <div className="text-[10px] text-slate-400">目录 + 分组章节 + 进度汇总</div>
+                  </div>
+                </button>
+              )}
+              <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+              {onExportCanvasSvg && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onExportCanvasSvg();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg hover:bg-indigo-500/15 text-left flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <FileImage className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <div>
+                    <div className="font-medium">导出当前画布高清矢量 (SVG)</div>
+                    <div className="text-[10px] text-slate-400">无损缩放，完整涵盖整张画布</div>
+                  </div>
+                </button>
+              )}
+              {onExportCanvasPng && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onExportCanvasPng();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg hover:bg-indigo-500/15 text-left flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <FileImage className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <div>
+                    <div className="font-medium">导出当前画布高清长图 (PNG)</div>
+                    <div className="text-[10px] text-slate-400">2x 超清渲染，直接分享审阅</div>
+                  </div>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Compact Project Tools & Templates Dropdown (keeps toolbar clean + guards template reset) */}
         <div ref={moreRef} className="relative shrink-0">

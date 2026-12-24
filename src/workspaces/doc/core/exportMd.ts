@@ -271,10 +271,22 @@ function formatMultilineHtml(text: string): string {
   return escapeHtml(text).replace(/\n/g, '<br />');
 }
 
+export type AnnotatedHtmlTheme = 'light' | 'dark' | 'paper';
+
+export interface AnnotatedHtmlOptions {
+  theme?: AnnotatedHtmlTheme;
+}
+
 /**
- * 生成自包含单文件 HTML（内嵌排版样式、正文渲染区与响应式侧边/文末批注汇总）。
+ * 生成自包含单文件 HTML（内嵌亮/暗/印刷纸张三套主题、离线换肤栏、正文渲染区与批注汇总）。
  */
-export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, notes: PreviewNote[]): string {
+export function buildAnnotatedHtml(
+  title: string,
+  renderedBodyHtml: string,
+  notes: PreviewNote[],
+  options: AnnotatedHtmlOptions = {}
+): string {
+  const theme: AnnotatedHtmlTheme = options.theme ?? 'light';
   const safeTitle = escapeHtml(title || '未命名文档');
   const exportDate = new Date().toLocaleString('zh-CN', { hour12: false });
 
@@ -334,19 +346,59 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
           .join('\n');
 
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="${theme}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${safeTitle} · 文档批注导出</title>
   <style>
-    :root {
+    :root, html[data-theme="light"] {
       --bg: #f8fafc;
       --surface: #ffffff;
+      --surface-alt: #f1f5f9;
       --border: #e2e8f0;
       --text: #0f172a;
       --muted: #64748b;
       --accent: #4f46e5;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --inline-code-bg: rgba(79, 70, 229, 0.1);
+      --inline-code-text: #4338ca;
+      --quote-bg: #f8fafc;
+      --quote-border: #cbd5e1;
+      --body-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    html[data-theme="dark"] {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-alt: #1f2733;
+      --border: #2a3446;
+      --text: #e6edf3;
+      --muted: #94a3b8;
+      --accent: #818cf8;
+      --code-bg: #090d13;
+      --code-text: #e2e8f0;
+      --inline-code-bg: rgba(129, 140, 248, 0.16);
+      --inline-code-text: #c7d2fe;
+      --quote-bg: #111827;
+      --quote-border: #334155;
+      --body-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    html[data-theme="paper"] {
+      --bg: #efeae0;
+      --surface: #faf7f0;
+      --surface-alt: #f2ede2;
+      --border: #ddd5c6;
+      --text: #27221b;
+      --muted: #665e52;
+      --accent: #7c4d25;
+      --code-bg: #2b2620;
+      --code-text: #f3ede2;
+      --inline-code-bg: rgba(124, 77, 37, 0.12);
+      --inline-code-text: #6a3e1a;
+      --quote-bg: #f4efe4;
+      --quote-border: #c5b9a5;
+      --body-font: "Songti SC", "Noto Serif CJK SC", "Source Han Serif CN", Georgia, "Microsoft YaHei", serif;
     }
     * { box-sizing: border-box; }
     body {
@@ -354,13 +406,14 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       padding: 0;
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      line-height: 1.75;
+      font-family: var(--body-font);
+      line-height: 1.78;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
     .page-header {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 18px 32px;
+      padding: 16px 32px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -379,6 +432,29 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
+    }
+    .theme-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-alt);
+    }
+    .theme-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .theme-btn[data-active="true"] {
+      background: var(--accent);
+      color: #ffffff;
     }
     .chip {
       display: inline-flex;
@@ -419,13 +495,13 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       margin: 1em 0;
       padding: 8px 16px;
       border-left: 3px solid var(--accent);
-      background: #f1f5f9;
+      background: var(--surface-alt);
       border-radius: 0 8px 8px 0;
-      color: #334155;
+      color: var(--muted);
     }
     .doc-body pre {
-      background: #0f172a;
-      color: #e2e8f0;
+      background: var(--code-bg);
+      color: var(--code-text);
       padding: 14px 16px;
       border-radius: 10px;
       overflow-x: auto;
@@ -437,8 +513,8 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       font-size: 0.9em;
     }
     .doc-body :not(pre) > code {
-      background: rgba(79, 70, 229, 0.1);
-      color: #4338ca;
+      background: var(--inline-code-bg);
+      color: var(--inline-code-text);
       padding: 2px 6px;
       border-radius: 4px;
     }
@@ -453,19 +529,19 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       padding: 8px 12px;
       text-align: left;
     }
-    .doc-body th { background: #f8fafc; font-weight: 600; }
+    .doc-body th { background: var(--surface-alt); font-weight: 600; }
     .doc-body img { max-width: 100%; border-radius: 8px; }
     mark.koka-note-hit {
-      background: rgba(224, 82, 82, 0.16);
+      background: rgba(224, 82, 82, 0.18);
       border-bottom: 2px solid #d64545;
       border-radius: 2px;
       padding: 0 2px;
       color: inherit;
     }
-    mark.koka-note-hit[data-kind='disagreement'] { background: rgba(59, 130, 246, 0.15); border-bottom-color: #3b82f6; }
-    mark.koka-note-hit[data-kind='answer'] { background: rgba(107, 114, 128, 0.15); border-bottom-color: #6b7280; }
-    mark.koka-note-hit[data-kind='tip'] { background: rgba(201, 151, 0, 0.16); border-bottom-color: #c99700; }
-    mark.koka-note-hit[data-kind='annotation'] { background: rgba(168, 85, 247, 0.16); border-bottom-color: #a855f7; }
+    mark.koka-note-hit[data-kind='disagreement'] { background: rgba(59, 130, 246, 0.18); border-bottom-color: #3b82f6; }
+    mark.koka-note-hit[data-kind='answer'] { background: rgba(107, 114, 128, 0.18); border-bottom-color: #6b7280; }
+    mark.koka-note-hit[data-kind='tip'] { background: rgba(201, 151, 0, 0.18); border-bottom-color: #c99700; }
+    mark.koka-note-hit[data-kind='annotation'] { background: rgba(168, 85, 247, 0.18); border-bottom-color: #a855f7; }
     .notes-aside {
       display: flex;
       flex-direction: column;
@@ -485,6 +561,7 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       padding: 12px 14px;
       box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
       font-size: 13px;
+      break-inside: avoid;
     }
     .note-head {
       display: flex;
@@ -500,22 +577,22 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       font-weight: 600;
       padding: 1px 6px;
       border-radius: 999px;
-      background: rgba(79, 70, 229, 0.12);
-      color: #4f46e5;
+      background: var(--inline-code-bg);
+      color: var(--inline-code-text);
     }
     .accepted-badge {
       font-size: 11px;
       font-weight: 600;
       padding: 1px 6px;
       border-radius: 999px;
-      background: rgba(16, 185, 129, 0.14);
-      color: #059669;
+      background: rgba(16, 185, 129, 0.16);
+      color: #10b981;
     }
     .note-quote {
       font-size: 12px;
       color: var(--muted);
-      background: #f8fafc;
-      border-left: 2px solid #cbd5e1;
+      background: var(--quote-bg);
+      border-left: 2px solid var(--quote-border);
       padding: 4px 8px;
       border-radius: 4px;
       margin-bottom: 8px;
@@ -530,7 +607,7 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       gap: 8px;
     }
     .reply-item {
-      background: #f8fafc;
+      background: var(--quote-bg);
       border-radius: 8px;
       padding: 8px 10px;
       font-size: 12px;
@@ -557,10 +634,14 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       color: var(--muted);
     }
     @media print {
-      body { background: #ffffff; }
-      .layout { display: block; max-width: none; }
-      .doc-body { border: none; box-shadow: none; padding: 0; }
+      @page { margin: 16mm 14mm; }
+      body { background: #ffffff !important; color: #111827 !important; }
+      .page-header { border-bottom: 1px solid #cbd5e1; padding: 0 0 10px; background: transparent !important; }
+      .theme-bar { display: none !important; }
+      .layout { display: block; max-width: none; margin: 14px 0 0; padding: 0; }
+      .doc-body { border: none; box-shadow: none; padding: 0; background: transparent !important; }
       .notes-aside { margin-top: 24px; page-break-before: auto; }
+      .note-card { break-inside: avoid; background: #ffffff !important; border-color: #cbd5e1 !important; }
     }
   </style>
 </head>
@@ -571,6 +652,12 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       <span>共 ${notes.length} 条批注</span>
       ${summaryChips}
       <span>导出时间：${escapeHtml(exportDate)}</span>
+      <span class="theme-bar" role="group" aria-label="切换阅读版式">
+        <button type="button" class="theme-btn" data-set-theme="light" data-active="${theme === 'light'}">浅色</button>
+        <button type="button" class="theme-btn" data-set-theme="dark" data-active="${theme === 'dark'}">暗黑</button>
+        <button type="button" class="theme-btn" data-set-theme="paper" data-active="${theme === 'paper'}">纸张</button>
+        <button type="button" class="theme-btn" onclick="window.print()">打印</button>
+      </span>
     </div>
   </header>
   <main class="layout">
@@ -580,6 +667,21 @@ export function buildAnnotatedHtml(title: string, renderedBodyHtml: string, note
       ${noteCardsHtml}
     </aside>
   </main>
+  <script>
+    (function () {
+      var buttons = document.querySelectorAll('[data-set-theme]');
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var next = btn.getAttribute('data-set-theme');
+          if (!next) return;
+          document.documentElement.setAttribute('data-theme', next);
+          buttons.forEach(function (item) {
+            item.setAttribute('data-active', item.getAttribute('data-set-theme') === next ? 'true' : 'false');
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }

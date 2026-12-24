@@ -39,6 +39,7 @@ import {
   useIpWorkspaceStore
 } from '@studio/shared/workspace-link/ipWorkspaceStore';
 import type { DocGitStatus, DocRecentRoot } from '../adapters/docAdapter';
+import type { AnnotatedHtmlTheme } from '../core/exportMd';
 
 export type DocViewMode = 'reading' | 'rich' | 'source';
 
@@ -75,7 +76,7 @@ interface DocTopBarProps {
   onSwitchToDemo: () => void;
   onResetDemo: () => void;
   onExportPlaceholderMd: () => void;
-  onExportHtml: () => void;
+  onExportHtml: (theme?: AnnotatedHtmlTheme) => void;
   onExportZip: () => void;
 }
 
@@ -639,20 +640,32 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
                   <div className="text-[10px] opacity-65">保留全部批注块，图片转编号占位</div>
                 </div>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setExportMenuOpen(false);
-                  onExportHtml();
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left hover:bg-slate-500/10 cursor-pointer"
-              >
-                <FileDown className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
-                <div>
-                  <div className="font-medium">自包含带批注 HTML (.html)</div>
-                  <div className="text-[10px] opacity-65">内置样式与侧边批注汇总，双击即阅</div>
-                </div>
-              </button>
+              <div className="px-2.5 pt-2 pb-1 text-[11px] font-semibold opacity-65">
+                自包含带批注 HTML 主题（可离线切肤与打印）
+              </div>
+              <div className="grid grid-cols-3 gap-1 px-1.5 pb-1.5">
+                {(
+                  [
+                    { id: 'light', label: '浅色版' },
+                    { id: 'dark', label: '暗黑版' },
+                    { id: 'paper', label: '印刷纸张' }
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`doc-export-html-${item.id}`}
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      onExportHtml(item.id);
+                    }}
+                    className="px-2 py-1.5 rounded-lg border text-center text-[11px] font-medium hover:bg-indigo-500/15 cursor-pointer transition-colors"
+                    style={{ borderColor: 'var(--koka-border)' }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={() => {

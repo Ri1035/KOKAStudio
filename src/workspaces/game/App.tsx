@@ -280,6 +280,8 @@ const CanvasWorkspace: React.FC = () => {
     handleOpenExplorer,
     handleSaveProject,
     handleExportMarkdown,
+    handleExportGroupedDesignDoc,
+    handleExportCanvasImage,
     handleExportTaskPrompt,
     handleOpenImportModal,
     handlePickMarkdownFiles,
@@ -1301,6 +1303,9 @@ const CanvasWorkspace: React.FC = () => {
           onSaveProject={handleSaveProject}
           onImportMarkdown={handleOpenImportModal}
           onExportMarkdown={handleExportMarkdown}
+          onExportGroupedDesignDoc={handleExportGroupedDesignDoc}
+          onExportCanvasSvg={() => void handleExportCanvasImage('svg')}
+          onExportCanvasPng={() => void handleExportCanvasImage('png')}
           onOpenSearch={() => setSearchOpen(true)}
           onAutoLayout={handleAutoLayout}
           onOpenSnapshots={handleOpenSnapshots}

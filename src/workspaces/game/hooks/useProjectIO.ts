@@ -12,7 +12,10 @@ import { buildTaskPromptPackage, type TaskPromptMode } from '../services/canvasA
 import { useProjectStore } from '../store/useProjectStore';
 import type { RecentProjectItem, SnapshotMeta } from '../types/schema';
 import { sortNodesParentsFirst } from '../utils/groupUtils';
-import { buildAgentExportPackage } from '../utils/markdownExporter';
+import { invoke } from '@tauri-apps/api/core';
+import { save as saveFileDialog } from '@tauri-apps/plugin-dialog';
+import { buildAgentExportPackage, buildGroupedDesignDocMarkdown } from '../utils/markdownExporter';
+import { buildCanvasSvg, renderCanvasPngBytes } from '../utils/canvasVisualExporter';
 import {
   applyMarkdownImport,
   buildMarkdownImportPlan,
@@ -270,6 +273,94 @@ export function useProjectIO({
     }
   }, [markSaved, projectDir, saveExportSnapshot, showToast]);
 
+  const handleExportGroupedDesignDoc = useCallback(async () => {
+    try {
+      const current = useProjectStore.getState().project;
+      const md = buildGroupedDesignDocMarkdown(current);
+      const files = { 'DESIGN_DOC.md': md };
+      const res = await fsAdapter.exportMarkdownPackage(projectDir, files);
+      setExportPreview({
+        files,
+        activeFile: 'DESIGN_DOC.md',
+        summary: `已按分组框生成结构化策划说明书 DESIGN_DOC.md · ${res.location}`
+      });
+      showToast('已生成分组结构化策划书 exports/DESIGN_DOC.md');
+    } catch (err) {
+      showToast(`导出分组策划书失败：${String(err)}`);
+    }
+  }, [projectDir, showToast]);
+
+  const handleExportCanvasImage = useCallback(
+    async (format: 'svg' | 'png') => {
+      try {
+        const state = useProjectStore.getState();
+        const activeCanvas =
+          state.project.canvases.find(c => c.id === state.project.activeCanvasId) ??
+          state.project.canvases[0];
+        if (!activeCanvas) {
+          showToast('当前没有可导出的画布');
+          return;
+        }
+        const safeName = `${state.project.name}_${activeCanvas.name}`
+          .replace(/[\\/:*?"<>|\s]+/g, '_')
+          .slice(0, 64);
+        const themeMode = state.theme === 'light' ? 'light' : 'dark';
+        if (format === 'svg') {
+          const { svg, width, height } = buildCanvasSvg(activeCanvas, {
+            projectName: state.project.name,
+            theme: themeMode
+          });
+          if (fsAdapter.isDesktop()) {
+            const picked = await saveFileDialog({
+              defaultPath: `${safeName}.svg`,
+              filters: [{ name: 'SVG 矢量图', extensions: ['svg'] }]
+            });
+            if (!picked) return;
+            await invoke<number>('save_text', { path: picked, content: svg });
+            showToast(`已导出高清 SVG（${width}×${height}）至 ${picked}`);
+          } else {
+            const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${safeName}.svg`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast(`已导出高清 SVG（${width}×${height}）`);
+          }
+        } else {
+          const { bytes, width, height } = await renderCanvasPngBytes(activeCanvas, {
+            projectName: state.project.name,
+            theme: themeMode,
+            scale: 2
+          });
+          if (fsAdapter.isDesktop()) {
+            const picked = await saveFileDialog({
+              defaultPath: `${safeName}.png`,
+              filters: [{ name: 'PNG 高清长图', extensions: ['png'] }]
+            });
+            if (!picked) return;
+            await invoke<number>('save_bytes', { path: picked, bytes: Array.from(bytes) });
+            showToast(`已导出高清 PNG 长图（${width}×${height}）至 ${picked}`);
+          } else {
+            const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+            const blob = new Blob([buf], { type: 'image/png' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${safeName}.png`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast(`已导出高清 PNG 长图（${width}×${height}）`);
+          }
+        }
+      } catch (err) {
+        showToast(`导出画布图像失败：${String(err)}`);
+      }
+    },
+    [showToast]
+  );
+
   const handleExportTaskPrompt = useCallback(
     async (mode: TaskPromptMode = 'auto') => {
       try {
@@ -463,6 +554,8 @@ export function useProjectIO({
     handleOpenExplorer,
     handleSaveProject,
     handleExportMarkdown,
+    handleExportGroupedDesignDoc,
+    handleExportCanvasImage,
     handleExportTaskPrompt,
     handleOpenImportModal,
     handlePickMarkdownFiles,

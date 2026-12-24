@@ -55,6 +55,14 @@ export interface DocxOptions {
    * 而不是把 `#`、`**` 原样写进文档。
    */
   markdown?: boolean
+  /** 是否输出封面与扉页信息（默认 true） */
+  includeCover?: boolean
+  /** 是否在正文前生成章节目录页（默认 false） */
+  includeToc?: boolean
+  /** 是否在章节标题下方附带章节大纲摘要（默认 false） */
+  includeOutline?: boolean
+  /** 是否每章/卷另起一页（默认 true） */
+  chapterPageBreak?: boolean
 }
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -95,6 +103,10 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:pPr><w:spacing w:after="60"/><w:ind w:left="720" w:hanging="360" w:firstLine="0"/></w:pPr></w:style>
   <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F4F1EA"/><w:spacing w:after="80"/><w:ind w:left="360" w:right="360" w:firstLine="0"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:eastAsia="宋体"/><w:sz w:val="20"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="HorizontalRule"><w:name w:val="Horizontal Rule"/><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="B8B0A3"/></w:pBdr><w:spacing w:after="120"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="TocTitle"><w:name w:val="TOC Title"/><w:pPr><w:jc w:val="center"/><w:spacing w:before="360" w:after="240"/><w:ind w:firstLine="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="TocItem1"><w:name w:val="TOC Item 1"/><w:pPr><w:spacing w:after="80"/><w:ind w:left="0" w:firstLine="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="22"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="TocItem2"><w:name w:val="TOC Item 2"/><w:pPr><w:spacing w:after="60"/><w:ind w:left="420" w:firstLine="0"/></w:pPr><w:rPr><w:sz w:val="21"/><w:color w:val="4B5563"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="ChapterOutline"><w:name w:val="Chapter Outline"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="6366F1"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="F6F5F0"/><w:spacing w:after="160"/><w:ind w:left="320" w:right="320" w:firstLine="0"/></w:pPr><w:rPr><w:sz w:val="20"/><w:color w:val="52525B"/></w:rPr></w:style>
 </w:styles>`
 
 function escapeXml(text: string): string {
@@ -323,25 +335,45 @@ export function buildDocxParts(
     paragraphs.push(imageParagraph(relFor(asset), drawingSeq, asset.widthPx, asset.heightPx, name))
   }
 
-  const cover = options.coverSrc ? options.assets?.[options.coverSrc] : undefined
-  const hasFrontMatter = Boolean(options.title || options.author?.trim() || options.synopsis?.trim())
+  const includeCover = options.includeCover !== false
+  const includeToc = options.includeToc === true
+  const includeOutline = options.includeOutline === true
+  const chapterPageBreak = options.chapterPageBreak !== false
+
+  const cover = includeCover && options.coverSrc ? options.assets?.[options.coverSrc] : undefined
+  const hasFrontMatter = includeCover && Boolean(options.title || options.author?.trim() || options.synopsis?.trim())
   if (cover) {
     emitImage(options.coverSrc, '封面')
     if (hasFrontMatter) paragraphs.push(pageBreak())
   }
-  if (options.title) paragraphs.push(paragraph(options.title, 'Title'))
-  if (options.author?.trim()) paragraphs.push(paragraph(`作者：${options.author.trim()}`, 'Subtitle'))
-  if (options.synopsis?.trim()) {
-    for (const line of options.synopsis.split(/\n+/)) {
-      if (line.trim()) paragraphs.push(paragraph(line.trim(), 'Synopsis'))
+  if (includeCover) {
+    if (options.title) paragraphs.push(paragraph(options.title, 'Title'))
+    if (options.author?.trim()) paragraphs.push(paragraph(`作者：${options.author.trim()}`, 'Subtitle'))
+    if (options.synopsis?.trim()) {
+      for (const line of options.synopsis.split(/\n+/)) {
+        if (line.trim()) paragraphs.push(paragraph(line.trim(), 'Synopsis'))
+      }
+    }
+  }
+
+  if (includeToc && chapters.length > 0) {
+    if (paragraphs.length > 0) paragraphs.push(pageBreak())
+    paragraphs.push(paragraph('目录', 'TocTitle'))
+    for (const chapter of chapters) {
+      const tocStyle = chapter.depth <= 1 ? 'TocItem1' : 'TocItem2'
+      const prefix = chapter.depth <= 1 ? '' : '· '
+      paragraphs.push(paragraph(`${prefix}${chapter.title}`, tocStyle))
     }
   }
 
   for (const chapter of chapters) {
-    // 每章另起一页；第一段内容前面不加，否则 Word 会多出一张空白页
-    if (paragraphs.length > 0) paragraphs.push(pageBreak())
+    // 每章另起一页（可关闭）；第一段内容前面不加，否则 Word 会多出一张空白页
+    if (chapterPageBreak && paragraphs.length > 0) paragraphs.push(pageBreak())
     const style = chapter.depth <= 1 ? 'Heading1' : chapter.depth === 2 ? 'Heading2' : 'Heading3'
     paragraphs.push(paragraph(chapter.title, style))
+    if (includeOutline && chapter.outline?.trim()) {
+      paragraphs.push(paragraph(`章节大纲：${chapter.outline.trim()}`, 'ChapterOutline'))
+    }
     if (options.markdown) {
       paragraphs.push(...markdownToDocxParagraphs(chapter.text))
     } else {

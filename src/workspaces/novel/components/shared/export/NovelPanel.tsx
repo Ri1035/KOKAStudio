@@ -13,12 +13,16 @@
  * 数据按 `novelId` 自己读（根笔记 + 它的子孙章节），调用方只要 `openExport({ tab: 'novel', novelId })`。
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import { save as saveFileDialog } from '@tauri-apps/plugin-dialog'
 import { Download, ImagePlus, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
 import type { WorldEntry } from '@/types'
 import { db } from '@/lib/db'
+import { isTauri } from '@/lib/env'
 import { isNovelEntry } from '@/lib/novel'
 import { createZip, downloadBlob } from '@/lib/zip'
-import { flattenNovel, toMarkdown, toTxt } from '@/features/novel/export'
+import { applyChapterOutlines, flattenNovel, toMarkdown, toTxt } from '@/features/novel/export'
 import { PAGE_SIZES, paginateNovel, type NovelPageFormat } from '@/features/novel/pagination'
 import {
   DEFAULT_NOVEL_LAYOUT,
@@ -45,21 +49,39 @@ import { canvasToPngBytes, renderNovelPages } from '@/features/novel/render-page
 import { buildNovelPdfFromCanvases } from '@/features/novel/pdf'
 import { NovelReader } from '@/features/novel/NovelReader'
 import { buildNovelDocx } from '@/features/novel/docx'
+import { buildNovelEpub } from '@/features/novel/epub'
 import { novelPageDoc } from '@/features/novel/preview-doc'
 import { PagePreview } from '@/components/shared/document/PagePreview'
 import { BTN_PRIMARY, ROUND_CONTROL, ROUND_ITEM } from '@/lib/ui-tokens'
 import { ExportRow, ExportSection, Segmented, Slider, Toggle } from './controls'
 import { ExportPanelLayout } from './ExportPanelLayout'
 
-type ExportFormat = 'png' | 'pdf' | 'docx' | 'markdown' | 'txt'
+type ExportFormat = 'png' | 'pdf' | 'epub' | 'docx' | 'markdown' | 'txt'
 
 const FORMAT_OPTIONS: ReadonlyArray<{ value: ExportFormat; label: string }> = [
   { value: 'png', label: 'PNG' },
   { value: 'pdf', label: 'PDF' },
+  { value: 'epub', label: 'EPUB' },
   { value: 'docx', label: 'Word' },
-  { value: 'markdown', label: 'Markdown' },
+  { value: 'markdown', label: 'MD' },
   { value: 'txt', label: 'TXT' },
 ] as const
+
+async function saveExportBlob(blob: Blob, filename: string, filterName: string, extension: string): Promise<boolean> {
+  if (isTauri()) {
+    const picked = await saveFileDialog({
+      defaultPath: filename,
+      filters: [{ name: filterName, extensions: [extension] }],
+    })
+    if (!picked) return false
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()))
+    await invoke<number>('save_bytes', { path: picked, bytes })
+    toast.success('小说已导出', { description: picked })
+    return true
+  }
+  downloadBlob(blob, filename)
+  return true
+}
 
 const PAGE_FORMATS: NovelPageFormat[] = ['9:16', '16:9', 'A4']
 
@@ -100,11 +122,15 @@ export function NovelPanel({ novelId }: { novelId?: number }) {
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
 
-  const [format, setFormat] = useState<ExportFormat>('png')
+  const [format, setFormat] = useState<ExportFormat>('pdf')
   const visualFormat = format === 'png' || format === 'pdf'
-  const [pageFormat, setPageFormat] = useState<NovelPageFormat>('9:16')
-  const [scale, setScale] = useState(1)
+  const [pageFormat, setPageFormat] = useState<NovelPageFormat>('A4')
+  const [scale, setScale] = useState(1.5)
   const [layout, setLayout] = useState<NovelLayoutParams>(DEFAULT_NOVEL_LAYOUT)
+  const [includeCover, setIncludeCover] = useState(true)
+  const [includeToc, setIncludeToc] = useState(true)
+  const [includeOutline, setIncludeOutline] = useState(false)
+  const [docxChapterBreak, setDocxChapterBreak] = useState(true)
   const [backgroundKind, setBackgroundKind] = useState<NovelBackgroundKind>('paper')
   const [backgroundImage, setBackgroundImage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -174,10 +200,17 @@ export function NovelPanel({ novelId }: { novelId?: number }) {
 
   const plainChapters = useMemo(() => flattenNovel(chapters), [chapters])
   const markdownChapters = useMemo(() => flattenNovel(chapters, { markdown: true }), [chapters])
-  const previewDoc = useMemo(() => novelPageDoc(book, plainChapters), [book, plainChapters])
+  const visualChapters = useMemo(
+    () => applyChapterOutlines(plainChapters, includeOutline),
+    [plainChapters, includeOutline],
+  )
+  const previewDoc = useMemo(
+    () => novelPageDoc(book, plainChapters, { includeCover, includeToc, includeOutline }),
+    [book, plainChapters, includeCover, includeToc, includeOutline],
+  )
   const pages = useMemo(
-    () => paginateNovel(plainChapters, toPaginateOptions(layout, pageFormat, meta)),
-    [plainChapters, layout, pageFormat, meta],
+    () => paginateNovel(visualChapters, toPaginateOptions(layout, pageFormat, meta)),
+    [visualChapters, layout, pageFormat, meta],
   )
   const background = useMemo(
     () => resolveNovelBackground(backgroundKind, backgroundImage),
@@ -218,7 +251,7 @@ export function NovelPanel({ novelId }: { novelId?: number }) {
     const title = safeFileName(book.title)
     try {
       if (format === 'png') {
-        const canvases = await renderNovelPages(plainChapters, {
+        const canvases = await renderNovelPages(visualChapters, {
           format: pageFormat,
           scale,
           layout,
@@ -230,9 +263,9 @@ export function NovelPanel({ novelId }: { novelId?: number }) {
         for (const [index, canvas] of canvases.entries()) {
           files.push({ name: `${String(index + 1).padStart(2, '0')}.png`, data: await canvasToPngBytes(canvas) })
         }
-        downloadBlob(createZip(files), `${title}-${pageFormat.replace(':', 'x')}.zip`)
+        await saveExportBlob(createZip(files), `${title}-${pageFormat.replace(':', 'x')}.zip`, 'PNG 压缩包', 'zip')
       } else if (format === 'pdf') {
-        const canvases = await renderNovelPages(plainChapters, {
+        const canvases = await renderNovelPages(visualChapters, {
           format: pageFormat,
           scale,
           layout,
@@ -250,24 +283,50 @@ export function NovelPanel({ novelId }: { novelId?: number }) {
             },
           },
         )
-        // Uint8Array 的底层可能是 SharedArrayBuffer，切片成确定的 ArrayBuffer 再交给 Blob。
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
-        downloadBlob(new Blob([buffer], { type: 'application/pdf' }), `${title}.pdf`)
+        await saveExportBlob(new Blob([buffer], { type: 'application/pdf' }), `${title}.pdf`, 'PDF 文档', 'pdf')
+      } else if (format === 'epub') {
+        const blob = await buildNovelEpub(markdownChapters, {
+          title: book.title,
+          author: book.author,
+          synopsis: book.synopsis,
+          coverSrc: book.cover,
+          includeCover,
+          includeToc,
+          includeOutline,
+          markdown: true,
+        })
+        await saveExportBlob(blob, `${title}.epub`, 'EPUB 电子书', 'epub')
       } else if (format === 'docx') {
         const blob = await buildNovelDocx(markdownChapters, {
           title: book.title,
           author: book.author,
           synopsis: book.synopsis,
           coverSrc: book.cover,
+          includeCover,
+          includeToc,
+          includeOutline,
+          chapterPageBreak: docxChapterBreak,
           markdown: true,
         })
-        downloadBlob(blob, `${title}.docx`)
+        await saveExportBlob(blob, `${title}.docx`, 'Word 文档', 'docx')
       } else if (format === 'markdown') {
-        const content = toMarkdown(flattenNovel(chapters, { markdown: true }), { title: book.title })
-        downloadBlob(new Blob([content], { type: 'text/markdown;charset=utf-8' }), `${title}.md`)
+        const content = toMarkdown(markdownChapters, {
+          title: includeCover ? book.title : undefined,
+          author: includeCover ? book.author : undefined,
+          synopsis: includeCover ? book.synopsis : undefined,
+          includeToc,
+          includeOutline,
+        })
+        await saveExportBlob(new Blob([content], { type: 'text/markdown;charset=utf-8' }), `${title}.md`, 'Markdown 文档', 'md')
       } else {
-        const content = toTxt(plainChapters, { title: book.title })
-        downloadBlob(new Blob([content], { type: 'text/plain;charset=utf-8' }), `${title}.txt`)
+        const content = toTxt(plainChapters, {
+          title: includeCover ? book.title : undefined,
+          author: includeCover ? book.author : undefined,
+          includeToc,
+          includeOutline,
+        })
+        await saveExportBlob(new Blob([content], { type: 'text/plain;charset=utf-8' }), `${title}.txt`, '纯文本', 'txt')
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -474,6 +533,13 @@ export function NovelPanel({ novelId }: { novelId?: number }) {
                     onChange={(next) => applyLayout({ titlePage: next })}
                   />
                 </ExportRow>
+                <ExportRow label="章节大纲">
+                  <Toggle
+                    checked={includeOutline}
+                    ariaLabel="章首附带章节大纲摘要"
+                    onChange={setIncludeOutline}
+                  />
+                </ExportRow>
               </ExportSection>
 
               <ExportSection title="背景">
@@ -527,9 +593,45 @@ export function NovelPanel({ novelId }: { novelId?: number }) {
               </ExportSection>
             </>
           ) : (
-            <ExportSection title="内容">
+            <ExportSection title="成书结构">
+              <ExportRow label="封面与扉页">
+                <Toggle
+                  checked={includeCover}
+                  ariaLabel="包含封面与作品扉页"
+                  onChange={setIncludeCover}
+                />
+              </ExportRow>
+              <ExportRow label="章节目录">
+                <Toggle
+                  checked={includeToc}
+                  ariaLabel="正文前生成章节目录"
+                  onChange={setIncludeToc}
+                />
+              </ExportRow>
+              <ExportRow label="附带大纲">
+                <Toggle
+                  checked={includeOutline}
+                  ariaLabel="章首附带章节大纲摘要"
+                  onChange={setIncludeOutline}
+                />
+              </ExportRow>
+              {format === 'docx' ? (
+                <ExportRow label="卷章分页">
+                  <Toggle
+                    checked={docxChapterBreak}
+                    ariaLabel="Word 每卷每章另起一页"
+                    onChange={setDocxChapterBreak}
+                  />
+                </ExportRow>
+              ) : null}
               <p className="text-micro leading-relaxed text-ink-faint">
-                {format === 'docx' ? 'Word 保留 Markdown 标题 / 列表 / 强调（作者 / 简介 / 封面）' : format === 'markdown' ? 'Markdown 保留标题层级' : 'TXT 只有书名与纯文本'}
+                {format === 'epub'
+                  ? 'EPUB 3.0 标准电子书：含封面、nav/ncx 双目录、中文排版样式与章内插图，兼容主流阅读器。'
+                  : format === 'docx'
+                    ? 'Word (.docx) 保留标题层级、加粗/斜体/引用/代码块、可选目录页、章节大纲与插图。'
+                    : format === 'markdown'
+                      ? 'Markdown 保留完整卷章标题层级、可选目录与大纲摘要。'
+                      : 'TXT 投稿纯文本，支持可选目录与章节大纲。'}
               </p>
             </ExportSection>
           )}
