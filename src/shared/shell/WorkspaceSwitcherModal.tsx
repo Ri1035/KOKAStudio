@@ -12,6 +12,7 @@ import {
   STUDIO_MAIN_ICON,
   STUDIO_NAME,
   STUDIO_VERSION,
+  WORKSPACE_ENGINE_VERSIONS,
   WORKSPACE_LIST,
   type WorkspaceId
 } from '../constants';
@@ -27,6 +28,7 @@ export const WorkspaceSwitcherModal: React.FC = () => {
   const switchWorkspace = useStudioStore(s => s.switchWorkspace);
   const setDefaultWorkspace = useStudioStore(s => s.setDefaultWorkspace);
   const openStudioSettings = useStudioStore(s => s.openStudioSettings);
+  const ipLinkFeatureEnabled = useStudioStore(s => s.ipLinkFeatureEnabled);
   const ipBundle = useIpWorkspaceStore(s => s.bundle);
 
   useEffect(() => {
@@ -243,12 +245,12 @@ export const WorkspaceSwitcherModal: React.FC = () => {
           }}
         >
           <div className="flex items-center gap-3 flex-wrap" style={{ color: 'var(--koka-text-muted)' }}>
-            {ipBundle && (
+            {ipLinkFeatureEnabled && ipBundle && (
               <button
                 type="button"
                 data-testid="switcher-ip-bundle-badge"
                 onClick={() => openStudioSettings('workspaces')}
-                title="点击打开全局设置管理同 IP 项目包"
+                title="点击打开主设置管理同 IP 项目包"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-emerald-500/40 bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-500/20 transition-colors cursor-pointer max-w-[260px]"
               >
                 <Link2 className="w-3 h-3 shrink-0" />
@@ -269,7 +271,7 @@ export const WorkspaceSwitcherModal: React.FC = () => {
               }}
             >
               <Palette className="w-3.5 h-3.5" style={{ color: 'var(--koka-accent)' }} />
-              <span>UI 主题替换</span>
+              <span>全局外观换肤</span>
             </button>
             <button
               type="button"
@@ -282,7 +284,7 @@ export const WorkspaceSwitcherModal: React.FC = () => {
               }}
             >
               <Settings className="w-3.5 h-3.5" style={{ color: 'var(--koka-accent)' }} />
-              <span>全局设置中心</span>
+              <span>KOKAStudio 主设置</span>
             </button>
           </div>
         </div>

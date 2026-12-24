@@ -7,6 +7,7 @@ export interface AppPreferences {
   closeToTray: boolean;
   showMiniMap: boolean;
   sidebarLeftOpen: boolean;
+  sidebarLeftWidth: number;
   sidebarRightOpen: boolean;
   sidebarRightWidth: number;
 }
@@ -19,6 +20,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   closeToTray: true,
   showMiniMap: true,
   sidebarLeftOpen: true,
+  sidebarLeftWidth: 240,
   sidebarRightOpen: true,
   sidebarRightWidth: 380
 };
@@ -28,6 +30,9 @@ function readStoredPrefs(): AppPreferences {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_APP_PREFERENCES;
     const parsed = JSON.parse(raw) as Partial<AppPreferences>;
+    const rawLeftWidth = typeof parsed.sidebarLeftWidth === 'number' && Number.isFinite(parsed.sidebarLeftWidth)
+      ? Math.round(parsed.sidebarLeftWidth)
+      : DEFAULT_APP_PREFERENCES.sidebarLeftWidth;
     const rawWidth = typeof parsed.sidebarRightWidth === 'number' && Number.isFinite(parsed.sidebarRightWidth)
       ? Math.round(parsed.sidebarRightWidth)
       : DEFAULT_APP_PREFERENCES.sidebarRightWidth;
@@ -52,6 +57,7 @@ function readStoredPrefs(): AppPreferences {
         typeof parsed.sidebarLeftOpen === 'boolean'
           ? parsed.sidebarLeftOpen
           : DEFAULT_APP_PREFERENCES.sidebarLeftOpen,
+      sidebarLeftWidth: Math.min(400, Math.max(180, rawLeftWidth)),
       sidebarRightOpen:
         typeof parsed.sidebarRightOpen === 'boolean'
           ? parsed.sidebarRightOpen

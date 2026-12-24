@@ -17,11 +17,29 @@ import {
 
 const LOCAL_SHELL_STORAGE_KEY = 'koka_studio_shell_settings_v1';
 
+export type StorageTargetId = 'root' | 'game' | 'doc' | 'novel';
+
 export interface PersistedShellSettings {
   defaultWorkspace: WorkspaceId;
   themeId: string;
   customThemesJson: string;
   closeToTray: boolean;
+  storageRootDir?: string;
+  gameStorageDir?: string;
+  docStorageDir?: string;
+  novelStorageDir?: string;
+}
+
+export interface StudioStoragePathsInfo {
+  defaultRoot: string;
+  storageRootDir: string;
+  gameDir: string;
+  docDir: string;
+  novelDir: string;
+  isCustomRoot: boolean;
+  isCustomGame: boolean;
+  isCustomDoc: boolean;
+  isCustomNovel: boolean;
 }
 
 const DEFAULT_PERSISTED_SETTINGS: PersistedShellSettings = {
@@ -30,6 +48,28 @@ const DEFAULT_PERSISTED_SETTINGS: PersistedShellSettings = {
   customThemesJson: '[]',
   closeToTray: true
 };
+
+function cleanOptionalDir(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function buildFallbackStoragePaths(settings: PersistedShellSettings): StudioStoragePathsInfo {
+  const defaultRoot = '文档\\KOKAStudio';
+  const effectiveRoot = settings.storageRootDir || defaultRoot;
+  return {
+    defaultRoot,
+    storageRootDir: effectiveRoot,
+    gameDir: settings.gameStorageDir || `${effectiveRoot}\\游戏构建`,
+    docDir: settings.docStorageDir || `${effectiveRoot}\\文档批注`,
+    novelDir: settings.novelStorageDir || `${effectiveRoot}\\小说创作`,
+    isCustomRoot: Boolean(settings.storageRootDir),
+    isCustomGame: Boolean(settings.gameStorageDir),
+    isCustomDoc: Boolean(settings.docStorageDir),
+    isCustomNovel: Boolean(settings.novelStorageDir)
+  };
+}
 
 function loadLocalShellSettings(): PersistedShellSettings {
   try {
@@ -46,7 +86,11 @@ function loadLocalShellSettings(): PersistedShellSettings {
       customThemesJson: typeof parsed.customThemesJson === 'string'
         ? parsed.customThemesJson
         : '[]',
-      closeToTray: typeof parsed.closeToTray === 'boolean' ? parsed.closeToTray : true
+      closeToTray: typeof parsed.closeToTray === 'boolean' ? parsed.closeToTray : true,
+      storageRootDir: cleanOptionalDir(parsed.storageRootDir),
+      gameStorageDir: cleanOptionalDir(parsed.gameStorageDir),
+      docStorageDir: cleanOptionalDir(parsed.docStorageDir),
+      novelStorageDir: cleanOptionalDir(parsed.novelStorageDir)
     };
   } catch {
     return { ...DEFAULT_PERSISTED_SETTINGS };
@@ -71,11 +115,18 @@ async function persistToDesktopIfAvailable(settings: PersistedShellSettings): Pr
   }
 }
 
-export type StudioSettingsSection = 'workspaces' | 'themes' | 'ai' | 'tray_license';
+export type StudioSettingsSection =
+  | 'workspaces'
+  | 'themes'
+  | 'ai'
+  | 'storage'
+  | 'tray_license';
 
 interface StudioShellState {
   hydrated: boolean;
   userSwitchedWorkspace: boolean;
+  /** 跨工作台联动机制总开关（按用户指令当前暂缓，保留底层代码待后续指令再开启） */
+  ipLinkFeatureEnabled: boolean;
   activeWorkspace: WorkspaceId;
   defaultWorkspace: WorkspaceId;
   visitedWorkspaces: Record<WorkspaceId, boolean>;
@@ -83,12 +134,21 @@ interface StudioShellState {
   colorMode: ColorSchemeMode;
   customThemes: KokaThemeDefinition[];
   closeToTray: boolean;
+  storageRootDir?: string;
+  gameStorageDir?: string;
+  docStorageDir?: string;
+  novelStorageDir?: string;
+  storagePaths: StudioStoragePathsInfo;
   switcherOpen: boolean;
   studioSettingsOpen: boolean;
   studioSettingsSection: StudioSettingsSection;
   dirtyMap: Record<WorkspaceId, boolean>;
 
   hydrateFromBackend: () => Promise<void>;
+  refreshStoragePaths: () => Promise<StudioStoragePathsInfo>;
+  setStorageDirOverride: (target: StorageTargetId, dirPath?: string) => Promise<StudioStoragePathsInfo>;
+  pickAndSetStorageDir: (target: StorageTargetId) => Promise<string | null>;
+  openStorageDir: (target: StorageTargetId) => Promise<string | null>;
   switchWorkspace: (id: WorkspaceId) => void;
   setDefaultWorkspace: (id: WorkspaceId) => void;
   setThemeId: (themeId: string) => void;
@@ -102,6 +162,19 @@ interface StudioShellState {
   setWorkspaceDirty: (id: WorkspaceId, dirty: boolean) => void;
 }
 
+function buildPersistedFromState(state: StudioShellState): PersistedShellSettings {
+  return {
+    defaultWorkspace: state.defaultWorkspace,
+    themeId: state.themeId,
+    customThemesJson: JSON.stringify(state.customThemes),
+    closeToTray: state.closeToTray,
+    storageRootDir: state.storageRootDir,
+    gameStorageDir: state.gameStorageDir,
+    docStorageDir: state.docStorageDir,
+    novelStorageDir: state.novelStorageDir
+  };
+}
+
 const initialLocal = loadLocalShellSettings();
 const initialCustomThemes = parseStoredCustomThemes(initialLocal.customThemesJson);
 const initialResolvedTheme = resolveThemeById(initialLocal.themeId, initialCustomThemes);
@@ -110,6 +183,7 @@ applyThemeToDocument(initialResolvedTheme);
 export const useStudioStore = create<StudioShellState>((set, get) => ({
   hydrated: false,
   userSwitchedWorkspace: false,
+  ipLinkFeatureEnabled: false,
   activeWorkspace: initialLocal.defaultWorkspace,
   defaultWorkspace: initialLocal.defaultWorkspace,
   visitedWorkspaces: {
@@ -121,6 +195,11 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
   colorMode: initialResolvedTheme.mode,
   customThemes: initialCustomThemes,
   closeToTray: initialLocal.closeToTray,
+  storageRootDir: initialLocal.storageRootDir,
+  gameStorageDir: initialLocal.gameStorageDir,
+  docStorageDir: initialLocal.docStorageDir,
+  novelStorageDir: initialLocal.novelStorageDir,
+  storagePaths: buildFallbackStoragePaths(initialLocal),
   switcherOpen: false,
   studioSettingsOpen: false,
   studioSettingsSection: 'workspaces',
@@ -149,14 +228,34 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
         const closeToTray = typeof remote.closeToTray === 'boolean'
           ? remote.closeToTray
           : get().closeToTray;
+        const storageRootDir = cleanOptionalDir(remote.storageRootDir);
+        const gameStorageDir = cleanOptionalDir(remote.gameStorageDir);
+        const docStorageDir = cleanOptionalDir(remote.docStorageDir);
+        const novelStorageDir = cleanOptionalDir(remote.novelStorageDir);
 
-        applyThemeToDocument(resolved);
-        saveLocalShellSettings({
+        const nextPersisted: PersistedShellSettings = {
           defaultWorkspace: defWs,
           themeId: resolved.id,
           customThemesJson: JSON.stringify(customList),
-          closeToTray
-        });
+          closeToTray,
+          storageRootDir,
+          gameStorageDir,
+          docStorageDir,
+          novelStorageDir
+        };
+
+        applyThemeToDocument(resolved);
+        saveLocalShellSettings(nextPersisted);
+
+        let remotePaths: StudioStoragePathsInfo = buildFallbackStoragePaths(nextPersisted);
+        try {
+          const fetched = await invoke<StudioStoragePathsInfo>('core_get_storage_paths');
+          if (fetched && typeof fetched.storageRootDir === 'string') {
+            remotePaths = fetched;
+          }
+        } catch {
+          // 回退至前端构造的路径摘要
+        }
 
         set(state => {
           // 若用户在启动异步回水前已经主动切换过工作台，绝不强行拉回默认启动页
@@ -172,7 +271,12 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
             themeId: resolved.id,
             colorMode: resolved.mode,
             customThemes: customList,
-            closeToTray
+            closeToTray,
+            storageRootDir,
+            gameStorageDir,
+            docStorageDir,
+            novelStorageDir,
+            storagePaths: remotePaths
           };
         });
         return;
@@ -181,6 +285,73 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
       // 使用本地初始配置
     }
     set({ hydrated: true });
+  },
+
+  refreshStoragePaths: async () => {
+    const fallback = buildFallbackStoragePaths(buildPersistedFromState(get()));
+    if (!isTauri()) {
+      set({ storagePaths: fallback });
+      return fallback;
+    }
+    try {
+      const remote = await invoke<StudioStoragePathsInfo>('core_get_storage_paths');
+      if (remote && typeof remote.storageRootDir === 'string') {
+        set({ storagePaths: remote });
+        return remote;
+      }
+    } catch {
+      // 忽略异常回退本地计算值
+    }
+    set({ storagePaths: fallback });
+    return fallback;
+  },
+
+  setStorageDirOverride: async (target, dirPath) => {
+    const cleaned = cleanOptionalDir(dirPath);
+    const patch: Partial<StudioShellState> =
+      target === 'root'
+        ? { storageRootDir: cleaned }
+        : target === 'game'
+          ? { gameStorageDir: cleaned }
+          : target === 'doc'
+            ? { docStorageDir: cleaned }
+            : { novelStorageDir: cleaned };
+
+    set(patch);
+    const persisted = buildPersistedFromState(get());
+    await persistToDesktopIfAvailable(persisted);
+    return get().refreshStoragePaths();
+  },
+
+  pickAndSetStorageDir: async (target) => {
+    if (!isTauri()) return null;
+    const paths = get().storagePaths;
+    const titleMap: Record<StorageTargetId, string> = {
+      root: '选择 KOKAStudio 默认存储总根目录',
+      game: '选择「游戏构建」默认存储目录',
+      doc: '选择「文档批注」默认存储目录',
+      novel: '选择「小说创作」默认存储目录'
+    };
+    const defaultDir =
+      target === 'root'
+        ? paths.storageRootDir
+        : target === 'game'
+          ? paths.gameDir
+          : target === 'doc'
+            ? paths.docDir
+            : paths.novelDir;
+    const picked = await invoke<string | null>('core_pick_storage_dir', {
+      title: titleMap[target],
+      defaultDir
+    });
+    if (!picked) return null;
+    await get().setStorageDirOverride(target, picked);
+    return picked;
+  },
+
+  openStorageDir: async (target) => {
+    if (!isTauri()) return null;
+    return invoke<string>('core_ensure_and_open_storage_dir', { target });
   },
 
   switchWorkspace: (id) => {
@@ -198,32 +369,19 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
 
   setDefaultWorkspace: (id) => {
     if (!isValidWorkspaceId(id)) return;
-    const state = get();
-    const nextPersisted: PersistedShellSettings = {
-      defaultWorkspace: id,
-      themeId: state.themeId,
-      customThemesJson: JSON.stringify(state.customThemes),
-      closeToTray: state.closeToTray
-    };
     set({ defaultWorkspace: id });
-    void persistToDesktopIfAvailable(nextPersisted);
+    void persistToDesktopIfAvailable(buildPersistedFromState(get()));
   },
 
   setThemeId: (themeId) => {
     const state = get();
     const resolved = resolveThemeById(themeId, state.customThemes);
     applyThemeToDocument(resolved);
-    const nextPersisted: PersistedShellSettings = {
-      defaultWorkspace: state.defaultWorkspace,
-      themeId: resolved.id,
-      customThemesJson: JSON.stringify(state.customThemes),
-      closeToTray: state.closeToTray
-    };
     set({
       themeId: resolved.id,
       colorMode: resolved.mode
     });
-    void persistToDesktopIfAvailable(nextPersisted);
+    void persistToDesktopIfAvailable(buildPersistedFromState(get()));
   },
 
   toggleLightDarkMode: () => {
@@ -251,18 +409,12 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
     const nextCustom = [...filtered, check.theme];
     applyThemeToDocument(check.theme);
 
-    const nextPersisted: PersistedShellSettings = {
-      defaultWorkspace: state.defaultWorkspace,
-      themeId: check.theme.id,
-      customThemesJson: JSON.stringify(nextCustom),
-      closeToTray: state.closeToTray
-    };
     set({
       customThemes: nextCustom,
       themeId: check.theme.id,
       colorMode: check.theme.mode
     });
-    void persistToDesktopIfAvailable(nextPersisted);
+    void persistToDesktopIfAvailable(buildPersistedFromState(get()));
     return { ok: true, theme: check.theme };
   },
 
@@ -275,30 +427,17 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
       : resolveThemeById(state.themeId, nextCustom);
     applyThemeToDocument(fallbackTheme);
 
-    const nextPersisted: PersistedShellSettings = {
-      defaultWorkspace: state.defaultWorkspace,
-      themeId: fallbackTheme.id,
-      customThemesJson: JSON.stringify(nextCustom),
-      closeToTray: state.closeToTray
-    };
     set({
       customThemes: nextCustom,
       themeId: fallbackTheme.id,
       colorMode: fallbackTheme.mode
     });
-    void persistToDesktopIfAvailable(nextPersisted);
+    void persistToDesktopIfAvailable(buildPersistedFromState(get()));
   },
 
   setCloseToTray: (enabled) => {
-    const state = get();
-    const nextPersisted: PersistedShellSettings = {
-      defaultWorkspace: state.defaultWorkspace,
-      themeId: state.themeId,
-      customThemesJson: JSON.stringify(state.customThemes),
-      closeToTray: enabled
-    };
     set({ closeToTray: enabled });
-    void persistToDesktopIfAvailable(nextPersisted);
+    void persistToDesktopIfAvailable(buildPersistedFromState(get()));
     if (isTauri()) {
       void invoke('core_set_close_to_tray', { enabled }).catch(() => {});
     }

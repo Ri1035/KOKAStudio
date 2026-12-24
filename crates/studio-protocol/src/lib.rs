@@ -43,6 +43,18 @@ pub struct StudioShellSettings {
     pub custom_themes_json: String,
     #[serde(default = "default_close_to_tray")]
     pub close_to_tray: bool,
+    /// 三工作台统一默认存储总根目录（空则使用系统「文档\KOKAStudio」）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_root_dir: Option<String>,
+    /// 「游戏构建」默认项目存储目录（空则落在 `<storage_root_dir>\游戏构建`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_storage_dir: Option<String>,
+    /// 「文档批注」默认文档存储目录（空则落在 `<storage_root_dir>\文档批注`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc_storage_dir: Option<String>,
+    /// 「小说创作」默认创作库存储目录（空则落在 `<storage_root_dir>\小说创作`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub novel_storage_dir: Option<String>,
 }
 
 impl Default for StudioShellSettings {
@@ -52,8 +64,27 @@ impl Default for StudioShellSettings {
             theme_id: default_theme_id(),
             custom_themes_json: default_custom_themes_json(),
             close_to_tray: default_close_to_tray(),
+            storage_root_dir: None,
+            game_storage_dir: None,
+            doc_storage_dir: None,
+            novel_storage_dir: None,
         }
     }
+}
+
+/// 解析后的三工作台默认与自选本地存储目录信息。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioStoragePathsInfo {
+    pub default_root: String,
+    pub storage_root_dir: String,
+    pub game_dir: String,
+    pub doc_dir: String,
+    pub novel_dir: String,
+    pub is_custom_root: bool,
+    pub is_custom_game: bool,
+    pub is_custom_doc: bool,
+    pub is_custom_novel: bool,
 }
 
 /// 前端设置面板展示的离线买断授权状态。
@@ -834,6 +865,37 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<DeactivateLicenseResponse>(deact_res_val).unwrap(),
             deact_res
+        );
+    }
+
+    #[test]
+    fn studio_storage_paths_backward_compat_and_camel_case() {
+        let legacy: StudioShellSettings =
+            serde_json::from_str(r#"{"defaultWorkspace":"doc","themeId":"gamec-warm"}"#).unwrap();
+        assert_eq!(legacy.default_workspace, WorkspaceId::Doc);
+        assert!(legacy.storage_root_dir.is_none());
+        assert!(legacy.game_storage_dir.is_none());
+        assert!(legacy.doc_storage_dir.is_none());
+        assert!(legacy.novel_storage_dir.is_none());
+
+        let info = StudioStoragePathsInfo {
+            default_root: "C:\\Users\\demo\\Documents\\KOKAStudio".to_string(),
+            storage_root_dir: "D:\\MyKOKA".to_string(),
+            game_dir: "D:\\MyKOKA\\游戏构建".to_string(),
+            doc_dir: "D:\\MyKOKA\\文档批注".to_string(),
+            novel_dir: "D:\\MyKOKA\\小说创作".to_string(),
+            is_custom_root: true,
+            is_custom_game: false,
+            is_custom_doc: false,
+            is_custom_novel: false,
+        };
+        let val = serde_json::to_value(&info).unwrap();
+        assert_eq!(val["defaultRoot"], "C:\\Users\\demo\\Documents\\KOKAStudio");
+        assert_eq!(val["storageRootDir"], "D:\\MyKOKA");
+        assert_eq!(val["isCustomRoot"], true);
+        assert_eq!(
+            serde_json::from_value::<StudioStoragePathsInfo>(val).unwrap(),
+            info
         );
     }
 }

@@ -3,6 +3,7 @@ import { ListTree, X } from 'lucide-react';
 import type { HeadingEntry, PreviewNote } from '../core/notes';
 
 interface DocOutlinePaneProps {
+  width?: number;
   headings: HeadingEntry[];
   notes: PreviewNote[];
   activeHeadingLine: number | null;
@@ -11,6 +12,7 @@ interface DocOutlinePaneProps {
 }
 
 export const DocOutlinePane: React.FC<DocOutlinePaneProps> = ({
+  width = 210,
   headings,
   notes,
   activeHeadingLine,
@@ -44,8 +46,10 @@ export const DocOutlinePane: React.FC<DocOutlinePaneProps> = ({
 
   return (
     <aside
-      className="w-48 shrink-0 border-r flex flex-col min-h-0 select-none"
+      data-testid="doc-outline-pane"
+      className="shrink-0 border-r flex flex-col min-h-0 select-none"
       style={{
+        width,
         backgroundColor: 'var(--koka-bg-surface)',
         borderColor: 'var(--koka-border)'
       }}

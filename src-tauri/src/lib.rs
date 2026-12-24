@@ -45,7 +45,8 @@ use studio_protocol::{
     DocFileContent, DocGitCommitEntry, DocGitStatus, DocRootEntry, DocSaveAssetResult,
     DocSaveResult, DocTreeNode, DocTypstCompileResult, ExportResult, ImportedMarkdownFile,
     IpWorkspaceBundle, LicenseStatus, NovelEntitySummary, NovelSearchHit, PickedEngineTableFile,
-    RecentProjectEntry, SaveAssetResult, SnapshotEntry, StudioShellSettings, WorkspaceId,
+    RecentProjectEntry, SaveAssetResult, SnapshotEntry, StudioShellSettings,
+    StudioStoragePathsInfo, WorkspaceId,
 };
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -216,6 +217,133 @@ fn core_set_close_to_tray(
     persist_close_to_tray_flag(&app, enabled)?;
     let _ = app.emit("tray-settings-changed", enabled);
     Ok(enabled)
+}
+
+fn resolve_storage_paths_with_default(
+    default_root: PathBuf,
+    settings: &StudioShellSettings,
+) -> StudioStoragePathsInfo {
+    let clean_opt = |opt: &Option<String>| -> Option<PathBuf> {
+        opt.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+    };
+    let custom_root = clean_opt(&settings.storage_root_dir);
+    let effective_root = custom_root.clone().unwrap_or_else(|| default_root.clone());
+
+    let custom_game = clean_opt(&settings.game_storage_dir);
+    let custom_doc = clean_opt(&settings.doc_storage_dir);
+    let custom_novel = clean_opt(&settings.novel_storage_dir);
+
+    let game_dir = custom_game
+        .clone()
+        .unwrap_or_else(|| effective_root.join("游戏构建"));
+    let doc_dir = custom_doc
+        .clone()
+        .unwrap_or_else(|| effective_root.join("文档批注"));
+    let novel_dir = custom_novel
+        .clone()
+        .unwrap_or_else(|| effective_root.join("小说创作"));
+
+    StudioStoragePathsInfo {
+        default_root: normalize_workspace_display_path(&default_root),
+        storage_root_dir: normalize_workspace_display_path(&effective_root),
+        game_dir: normalize_workspace_display_path(&game_dir),
+        doc_dir: normalize_workspace_display_path(&doc_dir),
+        novel_dir: normalize_workspace_display_path(&novel_dir),
+        is_custom_root: custom_root.is_some(),
+        is_custom_game: custom_game.is_some(),
+        is_custom_doc: custom_doc.is_some(),
+        is_custom_novel: custom_novel.is_some(),
+    }
+}
+
+fn resolve_studio_storage_paths(
+    app: &AppHandle,
+    settings: &StudioShellSettings,
+) -> StudioStoragePathsInfo {
+    let default_root = app
+        .path()
+        .document_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("KOKAStudio");
+    resolve_storage_paths_with_default(default_root, settings)
+}
+
+#[tauri::command]
+fn core_get_storage_paths(app: AppHandle) -> StudioStoragePathsInfo {
+    let settings = app_config_dir_path(&app)
+        .map(|dir| load_studio_settings_from_dir(&dir))
+        .unwrap_or_default();
+    resolve_studio_storage_paths(&app, &settings)
+}
+
+#[tauri::command]
+async fn core_pick_storage_dir(
+    app: AppHandle,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    title: Option<String>,
+    default_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title(title.as_deref().unwrap_or("选择本地存储目录"));
+    if let Some(dir) = default_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            dialog = dialog.set_directory(p);
+        }
+    }
+    dialog.pick_folder(move |folder| {
+        let _ = tx.send(folder.map(|f| f.to_string()));
+    });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("打开存储目录选择框失败: {e}"))?;
+
+    if let Some(dir) = picked {
+        let raw_path = PathBuf::from(&dir);
+        if raw_path.is_dir() {
+            let normalized = normalize_workspace_display_path(&raw_path);
+            auth.authorize(&raw_path);
+            let _ = allow_project_scope(&app, &raw_path);
+            return Ok(Some(normalized));
+        }
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+fn core_ensure_and_open_storage_dir(
+    app: AppHandle,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    target: String,
+) -> Result<String, String> {
+    let settings = app_config_dir_path(&app)
+        .map(|dir| load_studio_settings_from_dir(&dir))
+        .unwrap_or_default();
+    let info = resolve_studio_storage_paths(&app, &settings);
+    let selected = match target.as_str() {
+        "root" => info.storage_root_dir,
+        "game" => info.game_dir,
+        "doc" => info.doc_dir,
+        "novel" => info.novel_dir,
+        _ => return Err("未知的存储目录标识，仅支持 root / game / doc / novel".to_string()),
+    };
+    let path = PathBuf::from(&selected);
+    fs::create_dir_all(&path).map_err(|e| format!("创建默认存储目录失败: {e}"))?;
+    auth.authorize(&path);
+    let _ = allow_project_scope(&app, &path);
+    open_directory_in_explorer(&path, None)?;
+    Ok(normalize_workspace_display_path(&path))
 }
 
 #[tauri::command]
@@ -544,13 +672,24 @@ async fn game_select_project_dir(
     auth: State<'_, Arc<AuthorizedDirs>>,
     gateway: State<'_, StudioAgentGateway>,
 ) -> Result<Option<String>, String> {
+    let settings = app_config_dir_path(&app)
+        .map(|dir| load_studio_settings_from_dir(&dir))
+        .unwrap_or_default();
+    let storage = resolve_studio_storage_paths(&app, &settings);
+    let default_game_path = PathBuf::from(&storage.game_dir);
+    let _ = fs::create_dir_all(&default_game_path);
+
     let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
+    let mut dialog = app
+        .dialog()
         .file()
-        .set_title("选择游戏设定画布项目目录")
-        .pick_folder(move |folder| {
-            let _ = tx.send(folder.map(|f| f.to_string()));
-        });
+        .set_title("选择游戏构建本地项目目录");
+    if default_game_path.is_dir() {
+        dialog = dialog.set_directory(default_game_path);
+    }
+    dialog.pick_folder(move |folder| {
+        let _ = tx.send(folder.map(|f| f.to_string()));
+    });
     let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
         .await
         .map_err(|e| format!("打开目录选择框失败: {e}"))?;
@@ -876,13 +1015,24 @@ async fn doc_select_root_dir(
     auth: State<'_, Arc<AuthorizedDirs>>,
     gateway: State<'_, StudioAgentGateway>,
 ) -> Result<Option<String>, String> {
+    let settings = app_config_dir_path(&app)
+        .map(|dir| load_studio_settings_from_dir(&dir))
+        .unwrap_or_default();
+    let storage = resolve_studio_storage_paths(&app, &settings);
+    let default_doc_path = PathBuf::from(&storage.doc_dir);
+    let _ = fs::create_dir_all(&default_doc_path);
+
     let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
+    let mut dialog = app
+        .dialog()
         .file()
-        .set_title("选择文档批注根目录")
-        .pick_folder(move |folder| {
-            let _ = tx.send(folder.map(|f| f.to_string()));
-        });
+        .set_title("选择文档批注本地存储目录");
+    if default_doc_path.is_dir() {
+        dialog = dialog.set_directory(default_doc_path);
+    }
+    dialog.pick_folder(move |folder| {
+        let _ = tx.send(folder.map(|f| f.to_string()));
+    });
     let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
         .await
         .map_err(|e| format!("打开文档目录选择框失败: {e}"))?;
@@ -1392,6 +1542,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_get_studio_settings,
             core_save_studio_settings,
+            core_get_storage_paths,
+            core_pick_storage_dir,
+            core_ensure_and_open_storage_dir,
             core_get_close_to_tray,
             core_set_close_to_tray,
             core_open_in_explorer,
@@ -1597,5 +1750,34 @@ mod tests {
         .is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_storage_paths_supports_default_root_and_per_workspace_overrides() {
+        let default_root = PathBuf::from("C:\\Users\\koka\\Documents\\KOKAStudio");
+        let defaults =
+            resolve_storage_paths_with_default(default_root.clone(), &StudioShellSettings::default());
+        assert!(!defaults.is_custom_root);
+        assert!(!defaults.is_custom_game);
+        assert!(!defaults.is_custom_doc);
+        assert!(!defaults.is_custom_novel);
+        assert!(defaults.game_dir.ends_with("游戏构建"));
+        assert!(defaults.doc_dir.ends_with("文档批注"));
+        assert!(defaults.novel_dir.ends_with("小说创作"));
+
+        let custom = StudioShellSettings {
+            storage_root_dir: Some("D:\\MyWorkspace".to_string()),
+            doc_storage_dir: Some("E:\\DocsOnly".to_string()),
+            ..Default::default()
+        };
+        let resolved = resolve_storage_paths_with_default(default_root, &custom);
+        assert!(resolved.is_custom_root);
+        assert!(!resolved.is_custom_game);
+        assert!(resolved.is_custom_doc);
+        assert!(!resolved.is_custom_novel);
+        assert!(resolved.storage_root_dir.contains("MyWorkspace"));
+        assert!(resolved.game_dir.contains("MyWorkspace"));
+        assert!(resolved.doc_dir.contains("DocsOnly"));
+        assert!(resolved.novel_dir.contains("MyWorkspace"));
     }
 }

@@ -85,7 +85,13 @@ export function Sidebar() {
   const width = hydrated
     ? dragWidth ?? clampSidebarWidth(settings.sidebarWidth)
     : DEFAULT_SIDEBAR_WIDTH
-  const dragRef = useRef<{ startX: number; startWidth: number; last: number } | null>(null)
+  const dragRef = useRef<{
+    startX: number
+    startWidth: number
+    last: number
+    prevCursor: string
+    prevUserSelect: string
+  } | null>(null)
 
   const commitWidth = (next: number) => {
     setDragWidth(null)
@@ -95,8 +101,10 @@ export function Sidebar() {
   const endDrag = () => {
     const drag = dragRef.current
     dragRef.current = null
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
+    if (drag) {
+      document.body.style.cursor = drag.prevCursor
+      document.body.style.userSelect = drag.prevUserSelect
+    }
     setDragWidth(null)
     if (drag) updateSetting('sidebarWidth', clampSidebarWidth(drag.last))
   }
@@ -104,7 +112,13 @@ export function Sidebar() {
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    dragRef.current = { startX: e.clientX, startWidth: width, last: width }
+    dragRef.current = {
+      startX: e.clientX,
+      startWidth: width,
+      last: width,
+      prevCursor: document.body.style.cursor,
+      prevUserSelect: document.body.style.userSelect,
+    }
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
     setDragWidth(width)
@@ -267,9 +281,14 @@ export function Sidebar() {
             <Trash2 size={16} strokeWidth={2} className="shrink-0" />
             <span className="transparent-text">回收站</span>
           </button>
-          <button onClick={() => openSettings()} className={`${ITEM_BASE} ${ITEM_OFF}`}>
+          <button
+            onClick={() => openSettings()}
+            data-testid="novel-local-settings-btn"
+            title="小说创作设置（仅当前工作台）"
+            className={`${ITEM_BASE} ${ITEM_OFF}`}
+          >
             <Settings size={16} strokeWidth={2} className="shrink-0" />
-            <span className="transparent-text">设置</span>
+            <span className="transparent-text">创作设置</span>
           </button>
         </div>
       </aside>
@@ -277,6 +296,7 @@ export function Sidebar() {
       {/* 右边缘的拖拽条：6px 命中区，悬停才显底色；双击回默认宽度 */}
       <div
         role="separator"
+        data-testid="novel-sidebar-resizer"
         aria-orientation="vertical"
         aria-label="调整侧边栏宽度"
         aria-valuemin={SIDEBAR_MIN_WIDTH}

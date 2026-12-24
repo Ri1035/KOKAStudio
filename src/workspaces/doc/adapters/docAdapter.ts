@@ -102,6 +102,38 @@ interface DemoGitCommitRecord {
 }
 
 const DEFAULT_DEMO_DOCS: Record<string, string> = {
+  '00-使用指南.md': `---
+title: 文档批注工作台使用指南
+author: KOKAStudio
+---
+
+# 文档批注工作台 · 快速使用指南
+
+欢迎使用 **KOKAStudio 文档批注工作台**。你现在正处于内置示范文档库中，可以随意划词批注、回复、切换编辑态或重置还原，不会影响你的本地硬盘文件。
+
+## 一、核心操作 3 分钟上手
+
+1. **划词新建批注**：在「批注阅读」态中拖动选中正文任意一句话，松手弹出浮条即可添加 \`❓ 问题\` / \`⁉️ 分歧\` / \`💬 回复\` / \`💡 提示\`。
+2. **丝滑切换阅读与富文本**：按 \`Ctrl+E\` 在「批注阅读 ↔ 富文本编辑」之间切换并保持当前阅读位置；富文本态支持粘贴截图、拖图落盘 \`assets/\`、粘贴 Excel/WPS 制表符自动建表，以及右键插批注。
+3. **三态连线与分块协作**：右侧栏顶部支持在「连线：当前 → 全部 → 关闭」间切换，并可按二级标题、一级标题或平铺方式分组折叠查看批注。
+4. **自由拖拽侧栏与崩溃保护**：左侧文档列表、大纲栏、右侧批注栏均支持拖拽分割线调整宽度（双击复位），并内置 2 秒防抖自动保存与崩溃恢复草稿保护。
+
+> [!TIP]
+> 选中上面任意文字即可体验划词批注，或点击左侧列表中的「01-批注审稿示范.md」查看完整的多轮协作线程与数学公式示例。
+>
+> 原文：划词新建批注
+
+## 二、常用快捷键
+
+| 快捷键 | 功能说明 |
+| --- | --- |
+| \`Ctrl + E\` | 在「批注阅读」与「富文本编辑」间互切 |
+| \`Ctrl + S\` | 立即保存当前文档 |
+| \`Ctrl + F\` | 打开查找与替换浮条 |
+| \`Ctrl + B\` / \`Ctrl + \\\\\` | 收起或展开左侧文档列表 / 右侧批注协作栏 |
+| \`Alt + W\` / \`Ctrl + ,\` | 切换三大工作台 / 打开 KOKAStudio 主设置 |
+`,
+
   '01-批注审稿示范.md': `---
 title: 文档批注审稿示范
 author: KOKA 研发组
@@ -293,6 +325,21 @@ function getDemoVault(): Record<string, DemoFileEntry> {
       const parsed = JSON.parse(raw) as Record<string, DemoFileEntry>;
       if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
         memoryDemoVault = parsed;
+        // 从旧版本升级到 v1.9 时一次性补齐内置《00-使用指南.md》，不覆写用户已有修改
+        const guideKey = '00-使用指南.md';
+        const seedFlagKey = 'kokastudio.doc.demo_guide_seeded.v19';
+        if (
+          DEFAULT_DEMO_DOCS[guideKey] &&
+          !memoryDemoVault[guideKey] &&
+          !localStorage.getItem(seedFlagKey)
+        ) {
+          memoryDemoVault[guideKey] = {
+            content: DEFAULT_DEMO_DOCS[guideKey],
+            mtimeMs: Date.now()
+          };
+          localStorage.setItem(seedFlagKey, '1');
+          persistDemoVault();
+        }
         return memoryDemoVault;
       }
     }

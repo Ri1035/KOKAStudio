@@ -105,7 +105,7 @@ function TrashOverlayRenderer() {
   return <TrashView onClose={closeTrash} />
 }
 
-function AppShellChrome({ settings, children }: { settings: ReturnType<typeof useSettings>['settings'], children: ReactNode }) {
+function AppShellChrome({ settings, updateSetting, children }: { settings: ReturnType<typeof useSettings>['settings'], updateSetting: ReturnType<typeof useSettings>['updateSetting'], children: ReactNode }) {
   useBackButton()
   const { isEditing } = useEditor()
   const { visible: keyboardVisible } = useKeyboard()
@@ -125,11 +125,27 @@ function AppShellChrome({ settings, children }: { settings: ReturnType<typeof us
   }, [])
 
   /**
-   * Ctrl/Cmd+S：显式保存（仅在小说工作台激活且无外壳弹窗时触发，避免拦截游戏构建与文档批注）。
+   * Ctrl/Cmd+S：显式保存；Ctrl/Cmd+B（焦点不在编辑器/输入框内时）：折叠/展开左侧导航栏。
+   * 仅在小说工作台激活且无外壳弹窗时触发，避免拦截游戏构建与文档批注。
    */
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isNovelInteractionActive()) return
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        const target = e.target as HTMLElement | null
+        const inEditable = Boolean(
+          target &&
+            (target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.isContentEditable ||
+              target.closest('.ProseMirror, [contenteditable="true"]')),
+        )
+        if (!inEditable) {
+          e.preventDefault()
+          updateSetting('sidebarVisible', !settings.sidebarVisible)
+          return
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault()
         const wasClean = status !== 'dirty' && status !== 'saving'
@@ -152,7 +168,7 @@ function AppShellChrome({ settings, children }: { settings: ReturnType<typeof us
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [status])
+  }, [status, settings.sidebarVisible, updateSetting])
 
   // 未保存时关闭标签页/刷新浏览器 → 原生确认
   useEffect(() => {
@@ -205,7 +221,7 @@ function AppShellChrome({ settings, children }: { settings: ReturnType<typeof us
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { settings } = useSettings()
+  const { settings, updateSetting } = useSettings()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState("general")
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined)
@@ -324,7 +340,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SaveStatusProvider>
               <MobileNavigationProvider>
                 <MobilePageHeaderProvider>
-                  <AppShellChrome settings={settings}>
+                  <AppShellChrome settings={settings} updateSetting={updateSetting}>
                     {children}
                   </AppShellChrome>
                   <TrashOverlayRenderer />

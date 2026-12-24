@@ -12,12 +12,18 @@ export type SidebarDragPayload =
   | { kind: 'custom'; id: string };
 
 interface SidebarTreeProps {
+  width?: number;
+  onStartResize?: (e: React.MouseEvent) => void;
+  onResetWidth?: () => void;
   onCollapse?: () => void;
   onRequestDeleteCanvas?: (canvasId: string, canvasName: string) => void;
   onNodeCreated?: (nodeId: string) => void;
 }
 
 export const SidebarTree: React.FC<SidebarTreeProps> = ({
+  width = 240,
+  onStartResize,
+  onResetWidth,
   onCollapse,
   onRequestDeleteCanvas,
   onNodeCreated
@@ -46,7 +52,23 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   };
 
   return (
-    <aside className="w-56 xl:w-64 shrink-0 border-r koka-game-panel flex flex-col overflow-hidden select-none">
+    <aside
+      data-testid="game-left-sidebar"
+      style={{ width }}
+      className="relative shrink-0 border-r koka-game-panel flex flex-col overflow-hidden select-none"
+    >
+      {onStartResize && (
+        <div
+          role="separator"
+          data-testid="game-left-resizer"
+          aria-orientation="vertical"
+          aria-label="拖拽调整左侧栏宽度"
+          onMouseDown={onStartResize}
+          onDoubleClick={onResetWidth}
+          title="拖拽调整左侧栏宽度（双击恢复默认 240px）"
+          className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-500/60 z-20 transition-colors"
+        />
+      )}
       {/* Multi-canvas directory tree */}
       <div className="p-3 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center justify-between mb-2">

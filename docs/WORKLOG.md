@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-24 — `v1.9` 双层设置分离、原生可拖拽侧栏、引导示例、存储路径与崩溃保护交付及本机换新
+
+- **专项计划外置**：编写 [docs/V19-PLAN.md](V19-PLAN.md)（含完整跨工作台统一术语表与七大交付项）并同步 [docs/ROADMAP.md](ROADMAP.md)。
+- **核心落地内容**：
+  - **暂缓联动默认收敛**：`studioStore.ipLinkFeatureEnabled` 默认置为 `false`，收敛主设置、切换页与文档顶栏的跨页联动入口，底层代码与单测完整保留待后续开启。
+  - **双层设置彻底区分与版本透传**：左上角常驻 `KOKAStudio v1.9` 与独立「主设置」快捷按钮；主设置新增「存储与崩溃保护」页签与三引擎版本构成卡；三工作台分别正名为「游戏画布设置」「文档批注偏好（全新独立弹窗）」「小说创作设置（入口更名创作设置）」并移除游戏重复托盘/主题/AI 表单。
+  - **原生侧栏还原**：游戏构建左侧栏升级 180–400px 拖拽缩放 + 双击复位 240px；文档批注文件树/大纲/批注三侧栏全量支持拖拽缩放 + 双击复位 + SVG 连线重绘 + `Ctrl+\` 切换；小说创作顶栏新增侧栏折叠按钮与非编辑器态 `Ctrl+B` 并无损保护 `body.style`。
+  - **新手引导与示例**：新建 `workspaceGuides.ts` 与 `WorkspaceGuideModal.tsx`，三工作台顶栏统一提供「指南」与一键「加载内置示例」；文档示范库新增 `00-使用指南.md` 并为旧版缓存一次性补齐。
+  - **存储路径与全量崩溃保护**：Rust 新增 `core_get_storage_paths` / `core_pick_storage_dir` / `core_ensure_and_open_storage_dir`，统一默认目录 `<系统文档>\KOKAStudio\{游戏构建,文档批注,小说创作}`，修复 `create_demo_vault` 不再写入 `.exe` 安装目录旁；前端新增三工作台独立 `WorkspaceErrorBoundary` 与文档批注 600ms 节流 `docCrashRecovery` 草稿恢复横幅。
+- **实机抓 Bug 收获**：
+  - `ego-browser` 实机首次点击主设置按钮即捕获 `StudioSettingsModal` 中一处 `useEffect` 误置于 `if (!open) return null` 后导致的 React Hooks 顺序异常，立即前移修复并补充闭合→展开回归单测。
+  - 实机核验发现老版本 `localStorage` 示范库缓存未包含新增的 `00-使用指南.md` 且文档文件树在 `< 1040px` 窗口下自动隐藏，随即将阈值优化为 `860px` 并加入一次性升级补齐逻辑，随后全链路实机验收一次全绿。
+- **全链路自验证、正式打包与本机安装记录**：
+  - `npm test`：**136 files / 1,016 tests passed**（新增 `tests/shell/v19ParityAndIsolation.test.tsx` 6 项）；`tsc --noEmit` & `npm run build`：0 errors。
+  - 桌面端 `cargo test --workspace`：**135 tests passed**；激活后端 `server/license-server` `cargo test`：**5 tests passed**；两处 `cargo clippy --all-targets -- -D warnings` 均 **0 warnings**。
+  - `npm run verify:clean`：`v1.9` 合规校验通过；三个只读源仓库（`game-canvas`、`KOKA-MKEditor`、`WOC-Studio-Ri`）核验均 **0 改动**。
+  - `ego-browser` 全链路终检全绿：`cornerVersion: "v1.9"`、主设置与存储页签/版本卡/联动隐藏全通过、游戏左栏拖拽 `240 → 300 → 240`、文档文件树拖拽 `295 → 350` 与批注栏拖拽 `390 → 440` 及崩溃草稿横幅恢复/忽略、小说创作设置宽度 `571px` 与顶栏侧栏折叠、三套指南弹窗全部通过，全程 `runtimeErrors: []`。
+  - `npm run tauri:build`（`opt-level = 3` 性能优先正式构建）：
+    - NSIS 简体中文安装包：`11,463,937` 字节（**`10.93 MiB`**，`release/KOKAStudio_v1.9_x64-setup.exe`）
+    - 独立主程序：`30,585,344` 字节（**`29.17 MiB`**，`release/KOKAStudio_v1.9.exe`）
+  - **本机旧版清理与安装更新**：清理 `release/` 下 `v1.2` / `v1.5` / `v1.8` 旧版产物及桌面过期 `KOKAStudio_v1.2.exe - 快捷方式.lnk`，静默安装 `KOKAStudio_v1.9_x64-setup.exe /S`（`ExitCode: 0`，安装至 `C:\Users\29969\AppData\Local\KOKAStudio`，注册表 `DisplayVersion: 1.9.0`，桌面更新为 `KOKAStudio.lnk`；独立旧软件 `节点地图-KOKA 3.0.0` 保持未改动）。
+
+---
+
 ## 2026-12-24 — `v1.8` 小说创作深度隔离根治、三工作台全链路终检与性能优先正式打包交付
 
 - **核心修复与优化**：

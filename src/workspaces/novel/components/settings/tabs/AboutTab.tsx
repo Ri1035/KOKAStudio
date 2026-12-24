@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 
 import { APP_VERSION } from '@/lib/version'
+import { STUDIO_NAME, STUDIO_VERSION, WORKSPACE_ENGINE_VERSIONS } from '@studio/shared/constants'
 import { PRODUCT_IDENTITY } from '@/lib/product-identity'
 import { openExternal } from '@/lib/open-external'
 import { runUpdateCheck } from '@/lib/update-check-ui'
@@ -101,8 +102,13 @@ export function AboutTab() {
       </section>
 
       <div className="flex items-center justify-between">
-        <span className="text-body leading-5 text-ink">版本</span>
-        <span className="font-mono text-body leading-5 text-ink-muted">v{APP_VERSION}</span>
+        <span className="text-body leading-5 text-ink">宿主应用版本</span>
+        <span className="font-mono text-body leading-5 text-ink-muted">{STUDIO_NAME} {STUDIO_VERSION}</span>
+      </div>
+
+      <div className="flex items-center justify-between">
+        <span className="text-body leading-5 text-ink">小说引擎基线</span>
+        <span className="font-mono text-body leading-5 text-ink-muted">WOC-Studio-Ri {WORKSPACE_ENGINE_VERSIONS.novel} (v{APP_VERSION})</span>
       </div>
 
       <div className="flex flex-col gap-1">

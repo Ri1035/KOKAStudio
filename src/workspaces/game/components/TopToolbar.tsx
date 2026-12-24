@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   ChevronDown,
   ExternalLink,
@@ -53,6 +54,7 @@ interface TopToolbarProps {
   onAutoLayout: () => void;
   onOpenSnapshots: () => void;
   onRequestResetTemplate: (tpl: ProjectTemplateId, label: string) => void;
+  onOpenGuide: () => void;
   onOpenSettings: () => void;
 }
 
@@ -77,6 +79,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onAutoLayout,
   onOpenSnapshots,
   onRequestResetTemplate,
+  onOpenGuide,
   onOpenSettings
 }) => {
   const {
@@ -151,11 +154,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           value={project.name}
           onChange={e => setProjectName(e.target.value)}
           className="text-xs font-semibold bg-transparent border-b border-transparent focus:border-indigo-500 focus:outline-none truncate w-28 xl:w-40 text-slate-600 dark:text-slate-200"
-          title="点击修改项目名称"
+          title={`点击修改项目名称（游戏构建引擎基线 ${APP_VERSION}）`}
         />
-        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0 whitespace-nowrap">
-          {APP_VERSION}
-        </span>
 
         {/* Multi-project workspace switcher & folder quick-open dropdown */}
         <div ref={workspaceRef} className="relative hidden md:block shrink-0">
@@ -518,10 +518,23 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
         <button
           type="button"
+          data-testid="game-guide-btn"
+          onClick={onOpenGuide}
+          className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1 text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer"
+          title="游戏构建使用指南与内置示例工程"
+          aria-label="游戏构建使用指南"
+        >
+          <BookOpen className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+          <span className="hidden 2xl:inline">指南</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="game-local-settings-btn"
           onClick={onOpenSettings}
-          className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-          title="画布与项目设置（红线保护 / Agent 协作 / 快照 / 快捷键）"
-          aria-label="画布与项目设置"
+          className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+          title="游戏画布设置（仅当前工作台：红线锁 / 自动保存 / 侧栏 / 快照 / 快捷键）"
+          aria-label="游戏画布设置"
         >
           <Settings className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
         </button>

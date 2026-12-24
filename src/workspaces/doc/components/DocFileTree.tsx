@@ -17,6 +17,7 @@ import {
 import type { DocTreeNode } from '../adapters/docAdapter';
 
 interface DocFileTreeProps {
+  width?: number;
   tree: DocTreeNode[];
   activePath: string | null;
   dirtyPath: string | null;
@@ -58,6 +59,7 @@ function filterTree(nodes: DocTreeNode[], query: string): DocTreeNode[] {
 }
 
 export const DocFileTree: React.FC<DocFileTreeProps> = ({
+  width = 240,
   tree,
   activePath,
   dirtyPath,
@@ -317,8 +319,10 @@ export const DocFileTree: React.FC<DocFileTreeProps> = ({
 
   return (
     <aside
-      className="w-60 shrink-0 border-r flex flex-col min-h-0 select-none"
+      data-testid="doc-file-tree"
+      className="shrink-0 border-r flex flex-col min-h-0 select-none"
       style={{
+        width,
         backgroundColor: 'var(--koka-bg-surface)',
         borderColor: 'var(--koka-border)'
       }}

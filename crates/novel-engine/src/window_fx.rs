@@ -86,29 +86,48 @@ pub fn prepare_demo_vault(dir: &Path) -> Result<DemoVault, String> {
     }
 }
 
-/// 优先使用「当前可执行文件所在目录/KOKAStudio 小说示例」。已有内容就直接打开复用；
-/// 安装目录不可写时回退到系统「文档」目录。
+/// 优先创建在用户配置的小说创作默认存储目录（或 `<系统文档>\KOKAStudio\小说创作`）下的
+/// `KOKAStudio 小说示例` 中，避免污染程序安装目录。已有内容就直接打开复用。
 #[tauri::command]
 pub fn create_demo_vault(app: tauri::AppHandle) -> Result<DemoVault, String> {
+    use std::path::PathBuf;
     use tauri::Manager;
 
-    let primary = std::env::current_exe()
-        .map_err(|error| error.to_string())
-        .and_then(|exe| {
-            exe.parent()
-                .map(|parent| parent.join(DEMO_VAULT_DIR_NAME))
-                .ok_or_else(|| "无法确定应用所在目录".to_string())
-        })
-        .and_then(|dir| prepare_demo_vault(&dir));
-    if let Ok(vault) = primary {
-        return Ok(vault);
-    }
-
-    let docs = app
+    let configured_novel_dir = app
         .path()
-        .document_dir()
-        .map_err(|error| error.to_string())?;
-    prepare_demo_vault(&docs.join(DEMO_VAULT_DIR_NAME))
+        .app_config_dir()
+        .ok()
+        .and_then(|cfg| std::fs::read_to_string(cfg.join("studio_settings.json")).ok())
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|val| {
+            let direct = val
+                .get("novelStorageDir")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            if direct.is_some() {
+                return direct;
+            }
+            val.get("storageRootDir")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|root| PathBuf::from(root).join("小说创作"))
+        });
+
+    let base_dir = if let Some(dir) = configured_novel_dir {
+        dir
+    } else if let Ok(docs) = app.path().document_dir() {
+        docs.join("KOKAStudio").join("小说创作")
+    } else {
+        app.path()
+            .app_data_dir()
+            .map_err(|error| error.to_string())?
+            .join("小说创作")
+    };
+
+    prepare_demo_vault(&base_dir.join(DEMO_VAULT_DIR_NAME))
 }
 
 /// 关闭 WebView2 的浏览器加速键（仅 Windows：禁用 F5 / Ctrl+R / Ctrl+P 等冗余快捷键）。

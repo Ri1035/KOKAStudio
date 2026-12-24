@@ -2,6 +2,36 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v1.9 (2026-12-24)
+
+### 架构整理与体验升级（双层设置彻底分离 · 原生可拖拽侧栏 · 引导指南与内置示例 · 存储路径与崩溃保护）
+- **暂缓跨工作台联动机制（保留底层、默认收起）**：
+  - 在 [studioStore.ts](src/shared/shell/studioStore.ts) 中新增 `ipLinkFeatureEnabled`（默认 `false`），在主设置、工作台切换页与文档批注目录菜单中默认收敛同 IP 项目包与跨页联动入口，专注先把三大工作台各自打磨至与原软件同样顺手；底层 `ipWorkspaceStore` 与 Rust `ip_workspace.rs` 及单测完整保留，待指令即可一键开启。
+- **双层设置彻底分离与统一术语规范**：
+  - **第一层「KOKAStudio 主设置（全局 · 影响全部工作台）」**：左上角 [StudioCornerTrigger.tsx](src/shared/shell/StudioCornerTrigger.tsx) 常驻标注 `KOKAStudio v1.9` 并在紧邻位置新增独立主设置快捷按钮（`Ctrl+,`）；[StudioSettingsModal.tsx](src/shared/shell/StudioSettingsModal.tsx) 新增「存储与崩溃保护」页签与完整「版本构成卡」（显示宿主 `v1.9` 与三引擎基线 `v3.0` / `v6.8` / `v6.2`），并修复 `useEffect` 位于条件返回后触发的 React Hooks 顺序异常。
+  - **第二层三工作台专属局部设置（各带专属图标与 `仅当前工作台` 徽标）**：
+    - 游戏构建「**游戏画布设置**」（[SettingsModal.tsx](src/workspaces/game/components/SettingsModal.tsx)）：彻底移除与主设置重复的系统托盘、退出、浅暗主题和独立 AI 表单，聚焦画布/快照/存储与快捷键；
+    - 文档批注「**文档批注偏好**」（新建 [DocPreferencesModal.tsx](src/workspaces/doc/components/DocPreferencesModal.tsx)）：顶栏右侧齿轮独立打开文档专属偏好（自动保存、默认连线/分块、侧栏宽度复位、本地存储目录、崩溃草稿管理与快捷键），不再误跳主设置；
+    - 小说创作「**小说创作设置**」（[SettingsDialog.tsx](src/workspaces/novel/components/settings/SettingsDialog.tsx)、[AboutTab.tsx](src/workspaces/novel/components/settings/tabs/AboutTab.tsx)）：侧栏入口更名「创作设置」，顶栏与关于页清晰注明「小说引擎 v6.2 · 宿主 KOKAStudio v1.9」。
+- **还原三工作台原生可拖拽缩放与折叠侧栏逻辑**：
+  - **游戏构建**（[SidebarTree.tsx](src/workspaces/game/components/SidebarTree.tsx)、[App.tsx](src/workspaces/game/App.tsx)）：左侧目录栏由固定宽改为 180–400px 拖拽缩放（双击复位 240px，持久化 `sidebarLeftWidth`），拖拽结束无损还原 `body.style`。
+  - **文档批注**（[DocWorkspace.tsx](src/workspaces/doc/DocWorkspace.tsx)、[DocFileTree.tsx](src/workspaces/doc/components/DocFileTree.tsx)、[DocOutlinePane.tsx](src/workspaces/doc/components/DocOutlinePane.tsx)、[DocNotesPanel.tsx](src/workspaces/doc/components/DocNotesPanel.tsx)）：左侧文件树（170–420px）、大纲栏（150–340px）与右侧批注栏（260–560px）全部支持边缘拖拽缩放与双击复位，拖拽结束自动重绘 SVG 连线；补齐 `Ctrl+\` 切换批注栏，并将文件树默认自动展开视口宽度阈值优化为 `860px`。
+  - **小说创作**（[Sidebar.tsx](src/workspaces/novel/components/layout/Sidebar.tsx)、[MenuBar.tsx](src/workspaces/novel/components/layout/MenuBar.tsx)、[AppShell.tsx](src/workspaces/novel/components/layout/AppShell.tsx)）：在顶栏左侧新增直观的侧栏折叠/展开按钮，补齐非编辑器态 `Ctrl+B` 快捷键，并修复侧栏拖拽结束无损还原 `body.style`。
+- **补齐三大工作台新手「使用指南」与「加载内置示例」**：
+  - 新建共享引导体系 [workspaceGuides.ts](src/shared/guides/workspaceGuides.ts) 与 [WorkspaceGuideModal.tsx](src/shared/guides/WorkspaceGuideModal.tsx)，三大工作台顶栏均提供「指南」入口（含核心流程、快捷键与一键加载内置示例）；文档批注内置示范库新增 `00-使用指南.md`（共 4 篇，旧版本升级自动一次性补齐不覆写用户已有修改）。
+- **默认/自选本地存储路径与全量崩溃保护升级**：
+  - Rust 底座（[crates/studio-protocol/src/lib.rs](crates/studio-protocol/src/lib.rs)、[src-tauri/src/lib.rs](src-tauri/src/lib.rs)、[crates/novel-engine/src/window_fx.rs](crates/novel-engine/src/window_fx.rs)）新增 `core_get_storage_paths`、`core_pick_storage_dir`、`core_ensure_and_open_storage_dir`；默认统一落盘 `<系统文档>\KOKAStudio\{游戏构建,文档批注,小说创作}`，三工作台目录选择框自动预定位至对应路径，并修复小说内置示例不再写入 `.exe` 程序安装目录旁。
+  - 新增顶层三工作台独立崩溃隔离罩 [WorkspaceErrorBoundary.tsx](src/shared/shell/WorkspaceErrorBoundary.tsx) 与文档批注 600ms 节流未落盘草稿恢复机制 [docCrashRecovery.ts](src/workspaces/doc/core/docCrashRecovery.ts)（含顶部非阻塞恢复横幅）。
+- **性能优先正式桌面安装包构建与本机换新（`opt-level = 3`）**：
+  - Windows NSIS 简体中文安装包：**`10.93 MiB`**（`11,463,937` 字节，`release/KOKAStudio_v1.9_x64-setup.exe`）；独立主程序：**`29.17 MiB`**（`30,585,344` 字节，`release/KOKAStudio_v1.9.exe`）。
+  - 清理 `release/` 下 `v1.2` / `v1.5` / `v1.8` 旧版产物与桌面过期 `KOKAStudio_v1.2.exe - 快捷方式.lnk`，本机已静默安装更新至 `KOKAStudio v1.9` 正式版并刷新桌面快捷方式。
+
+### 测试与验证
+- 前端 Vitest 提升至 **136 文件 / 1,016 项单测全绿**（新增 [v19ParityAndIsolation.test.tsx](tests/shell/v19ParityAndIsolation.test.tsx) 6 项）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust 桌面端 `cargo test --workspace` 提升至 **135 / 135 项单测全绿**，独立激活后端 `server/license-server` **5 / 5 项集成测试全绿**；桌面端与服务端两处 `cargo clippy --all-targets -- -D warnings` 均 **0 警告**。
+- `node scripts/verify-clean.mjs` 合规校验通过；三个只读源仓库（`game-canvas`、`KOKA-MKEditor`、`WOC-Studio-Ri`）核验均 **0 改动**。
+- 本地 `ego-browser` 全链路实机终检全项绿灯：左上角 `v1.9` 与独立主设置（含 4 项存储目录与三引擎版本卡、默认隐藏联动卡片）、游戏构建局部去重与左栏拖拽 `240px → 300px → 双击复位 240px`、文档批注 `00-使用指南.md` 与独立偏好弹窗、文件树（`295px → 350px`）与批注栏（`390px → 440px`）真实鼠标拖拽及崩溃恢复草稿横幅、小说创作「创作设置」（`571px` 宽）与顶栏侧栏折叠按钮及三套指南弹窗，全程 `runtimeErrors: []`。
+
 ## v1.8 (2026-12-24)
 
 ### 修复与体验优化（「小说创作 · `WOC-Studio-Ri`」弹窗尺寸、作用域与后台事件彻底隔离）

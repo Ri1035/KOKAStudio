@@ -30,6 +30,8 @@ import { exportLegacyToFolder } from './export-dir'
 import { backupLegacyData } from './legacy-backup'
 import { pickAssetsDir } from './vault-paths'
 import { loadVault, type VaultLoadResult } from './vault-load'
+import { invoke } from '@tauri-apps/api/core'
+import { useStudioStore } from '@studio/shared/shell/studioStore'
 import { isVaultSupported, vaultFs } from './vault-fs'
 import {
   currentStatus,
@@ -280,10 +282,21 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const pickFolder = useCallback(async (): Promise<string | null> => {
     if (!supported) return null
+    let defaultPath: string | undefined
+    try {
+      const storage = await useStudioStore.getState().refreshStoragePaths()
+      if (storage.novelDir) {
+        await invoke('vault_mkdir', { path: storage.novelDir, relPath: '' }).catch(() => {})
+        defaultPath = storage.novelDir
+      }
+    } catch {
+      defaultPath = useStudioStore.getState().storagePaths.novelDir || undefined
+    }
     const picked = await openFolderDialog({
       directory: true,
       multiple: false,
-      title: '选择笔记库文件夹',
+      title: '选择小说创作库目录',
+      defaultPath,
     })
     if (picked === null) return null
     return typeof picked === 'string' ? picked : null

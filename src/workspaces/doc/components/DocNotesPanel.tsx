@@ -44,6 +44,7 @@ import {
 import { DocAiReviewDrawer } from './DocAiReviewDrawer';
 
 interface DocNotesPanelProps {
+  width?: number;
   docTitle: string;
   markdown: string;
   notes: PreviewNote[];
@@ -94,6 +95,7 @@ const NEW_NOTE_KINDS: Array<{ kind: Exclude<PreviewNoteKind, 'answer'>; label: s
 ];
 
 export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
+  width = 340,
   docTitle,
   markdown,
   notes,
@@ -243,8 +245,10 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
 
   return (
     <aside
-      className="w-[300px] xl:w-[340px] shrink-0 border-l flex flex-col min-h-0"
+      data-testid="doc-notes-panel"
+      className="shrink-0 border-l flex flex-col min-h-0"
       style={{
+        width,
         backgroundColor: 'var(--koka-bg-surface)',
         borderColor: 'var(--koka-border)'
       }}

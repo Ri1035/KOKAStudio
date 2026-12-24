@@ -1,6 +1,12 @@
 "use client"
 
-import { Database, Palette, Info, BookOpen, Blocks, Bot } from "lucide-react"
+import { Database, Palette, Info, BookOpen, Blocks, Bot, ExternalLink } from "lucide-react"
+import {
+  STUDIO_NAME,
+  STUDIO_VERSION,
+  WORKSPACE_ENGINE_VERSIONS,
+} from "@studio/shared/constants"
+import { useStudioStore } from "@studio/shared/shell/studioStore"
 import {
   Dialog,
   DialogContent,
@@ -49,8 +55,21 @@ export function SettingsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[calc(100vh-4rem)] max-w-xl sm:max-w-xl flex-col overflow-hidden p-0 max-md:max-w-[calc(100%-2rem)]" showCloseButton={false}>
-        <DialogHeader className="flex shrink-0 flex-row items-center gap-3 px-6 pt-6 pb-2">
-          <DialogTitle>设置</DialogTitle>
+        <DialogHeader className="flex shrink-0 flex-row items-center justify-between gap-2 px-6 pt-5 pb-2">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <img
+              src="./icons/woc-novel.svg"
+              alt="小说创作"
+              className="h-5 w-5 rounded border border-slate-300 bg-white object-contain p-0.5 dark:border-slate-600 shrink-0"
+            />
+            <DialogTitle>小说创作设置</DialogTitle>
+            <span className="rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
+              仅当前工作台
+            </span>
+            <span className="rounded border border-line bg-paper-card px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+              引擎 {WORKSPACE_ENGINE_VERSIONS.novel} · {STUDIO_NAME} {STUDIO_VERSION}
+            </span>
+          </div>
         </DialogHeader>
 
         <Tabs value={tab} onValueChange={onTabChange} className="flex min-h-0 flex-1 flex-col">
@@ -105,14 +124,27 @@ export function SettingsDialog({
           </div>
         </Tabs>
 
-        <div className="flex shrink-0 items-center justify-between border-t border-line px-6 py-4">
-          <button
-            onClick={() => onTabChange('about')}
-            className="touch-feedback inline-flex h-8 items-center gap-1.5 px-1 text-micro text-ink-faint transition-colors hover:text-ink"
-          >
-            <Info size={13} strokeWidth={2} />
-            关于
-          </button>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-6 py-3.5">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => onTabChange('about')}
+              className="touch-feedback inline-flex h-8 items-center gap-1.5 px-1 text-micro text-ink-faint transition-colors hover:text-ink"
+            >
+              <Info size={13} strokeWidth={2} />
+              关于小说引擎
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false)
+                useStudioStore.getState().openStudioSettings('workspaces')
+              }}
+              className="touch-feedback inline-flex h-8 items-center gap-1 px-1 text-micro text-ink-muted transition-colors hover:text-ink"
+            >
+              <span>KOKAStudio 主设置（全局）</span>
+              <ExternalLink size={12} strokeWidth={2} />
+            </button>
+          </div>
           <button
             onClick={() => onOpenChange(false)}
             className="touch-feedback inline-flex h-8 items-center justify-center px-3 text-ui text-ink-muted transition-colors hover:text-ink"

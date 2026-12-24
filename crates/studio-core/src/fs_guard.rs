@@ -349,6 +349,10 @@ mod tests {
             theme_id: "gamec-light".to_string(),
             custom_themes_json: "[{\"id\":\"my-theme\"}]".to_string(),
             close_to_tray: false,
+            storage_root_dir: Some("D:\\KokaRoot".to_string()),
+            game_storage_dir: None,
+            doc_storage_dir: Some("E:\\DocNotes".to_string()),
+            novel_storage_dir: None,
         };
         save_studio_settings_to_dir(&cfg, &custom_shell).unwrap();
         assert_eq!(load_studio_settings_from_dir(&cfg), custom_shell);

@@ -6,6 +6,20 @@ export type WorkspaceId = 'game' | 'doc' | 'novel';
 export const STUDIO_VERSION: string = versionManifest.version;
 export const STUDIO_NAME = 'KOKAStudio';
 
+/** 三大工作台内置引擎基线版本（与宿主两段式主版本号区分呈现） */
+export const WORKSPACE_ENGINE_VERSIONS: Record<WorkspaceId, string> = {
+  game: versionManifest.baselines.gameCanvas,
+  doc: versionManifest.baselines.kokaMkEditor,
+  novel: versionManifest.baselines.wocStudioRi
+};
+
+/** 三个工作台专属局部设置的名称规范（与「KOKAStudio 主设置」严格区分） */
+export const WORKSPACE_SETTINGS_TITLES: Record<WorkspaceId, string> = {
+  game: '游戏画布设置',
+  doc: '文档批注偏好',
+  novel: '小说创作设置'
+};
+
 export interface WorkspaceMeta {
   id: WorkspaceId;
   title: string;

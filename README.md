@@ -2,8 +2,8 @@
 
 **游戏节点构建 · Markdown/Typst 批注协作 · 轻小说创作 三合一本地优先桌面工作台**
 
-> 当前版本：**`v1.8` 正式版**（三工作台原型交互深度还原完成 · 性能与 UX 优先，`opt-level = 3` 全量优化构建）
-> 本地发布产物：NSIS 简体中文安装包 **`10.91 MiB`**（`release/KOKAStudio_v1.8_x64-setup.exe`） · 独立主程序 **`29.13 MiB`**（`release/KOKAStudio_v1.8.exe`）
+> 当前版本：**`v1.9` 正式版**（双层设置彻底分离 · 三工作台原生可拖拽侧栏 · 新手引导与示例 · 默认/自选存储路径与全量崩溃保护 · 性能与 UX 优先 `opt-level = 3` 构建）
+> 本地发布产物：NSIS 简体中文安装包 **`10.93 MiB`**（`release/KOKAStudio_v1.9_x64-setup.exe`） · 独立主程序 **`29.17 MiB`**（`release/KOKAStudio_v1.9.exe`）
 > 托管仓库：`https://github.com/Ri1035/KOKAStudio`
 
 ---
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. 版本演进一览（`v1.0` → `v1.8`）
+## 2. 版本演进一览（`v1.0` → `v1.9`）
 
 - **`v1.0`**：搭建 7 Crate Rust Workspace、左上角主图标切换弹层、系统托盘 + 4 秒退出落盘屏障、`ThemeRegistry` 可替换 UI 主题引擎，1:1 迁入「游戏构建」工作台。
 - **`v1.1`**：0 行 GPL 洁净室重构并上线「文档批注」工作台（`crates/doc-engine` + `notify` 实时监听 + `mtime` 冲突保护 + 原生 Git/Typst + SVG 五色连线），确立性能与 UX 优先原则（`opt-level = 3`）。
@@ -31,6 +31,7 @@
 - **`v1.6`**：根治全局 `body.select-none` 选字阻断、建立三工作台统一退出落盘屏障（`quitBarrier`）与启动防拉回竞态保护，打通「游戏构建」全容器 `--koka-*` 语义主题穿透与右键菜单防裁切。
 - **`v1.7`**：对照 `KOKA-MKEditor v6.8` 深度还原「文档批注」核心体验——根治带 YAML Frontmatter 文档打字光标回跳首行 Bug、修复下划线与截图粘贴、新增拖图落盘/制表符粘贴转表/表内工具条/编辑态右键插批注、2 秒无感自动保存、`Ctrl+E` 丝滑互切、三态连线（默认当前）、三档分块视图、悬浮恢复胶囊与独立字数统计浮窗。
 - **`v1.8`**：根治「小说创作」宽弹窗压窄至 384px Bug（`SettingsDialog` 恢复舒展 `576×748`）、为 20+ 处全局键盘/粘贴/拖拽/滚轮监听补齐后台隔离守卫、收口 `RelationGraph` Portal 至 `#overlay-root` 并无损保护 `body.overflow`，完成全链路实机终检与 `opt-level = 3` 正式安装包交付。
+- **`v1.9`**：暂缓跨页联动默认入口聚焦单工作台体验；彻底分离「KOKAStudio 主设置（全局）」与三大工作台专属局部设置并统一术语；左上角与各设置弹窗全链路醒目标注两段式版本号 `v1.9` 与三引擎基线；还原三大工作台可拖拽缩放与可折叠侧栏；补齐三大工作台新手「使用指南」与一键「加载内置示例」；统一默认存储路径至 `<系统文档>\KOKAStudio\{游戏构建,文档批注,小说创作}` 且支持自选目录，并新增三工作台独立崩溃隔离罩与文档批注崩溃恢复草稿。
 
 ---
 
@@ -83,12 +84,12 @@ flowchart TB
 # 安装前端依赖
 npm install
 
-# 前端类型检查、全量单测（135 文件 / 1,010 用例）与生产构建
+# 前端类型检查、全量单测（136 文件 / 1,016 用例）与生产构建
 npm run typecheck
 npm test
 npm run build
 
-# Rust 桌面端全量单测（133 用例）与零警告 Clippy 检查
+# Rust 桌面端全量单测（135 用例）与零警告 Clippy 检查
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 

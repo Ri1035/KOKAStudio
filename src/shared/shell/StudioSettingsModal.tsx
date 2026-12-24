@@ -9,8 +9,11 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  ExternalLink,
   FolderKanban,
+  FolderOpen,
   Globe,
+  HardDrive,
   KeyRound,
   Layers,
   Link2,
@@ -19,8 +22,10 @@ import {
   Power,
   Radio,
   RefreshCw,
+  RotateCcw,
   Save,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Star,
@@ -33,9 +38,18 @@ import {
   STUDIO_MAIN_ICON,
   STUDIO_NAME,
   STUDIO_VERSION,
+  WORKSPACE_ENGINE_VERSIONS,
   WORKSPACE_LIST,
   WORKSPACE_MAP
 } from '../constants';
+import {
+  clearAllDocCrashDrafts,
+  listDocCrashDrafts
+} from '../../workspaces/doc/core/docCrashRecovery';
+import {
+  clearRecoveryDraft as clearGameRecoveryDraft,
+  hasRecoveryDraft as hasGameRecoveryDraft
+} from '../../workspaces/game/hooks/useAutoSave';
 import {
   buildUnifiedAgentPrompt,
   listStudioAiModels
@@ -52,6 +66,7 @@ import {
 } from '../theme/themeRegistry';
 import {
   useStudioStore,
+  type StorageTargetId,
   type StudioSettingsSection
 } from './studioStore';
 import {
@@ -79,6 +94,8 @@ export const StudioSettingsModal: React.FC = () => {
   const themeId = useStudioStore(s => s.themeId);
   const customThemes = useStudioStore(s => s.customThemes);
   const closeToTray = useStudioStore(s => s.closeToTray);
+  const ipLinkFeatureEnabled = useStudioStore(s => s.ipLinkFeatureEnabled);
+  const storagePaths = useStudioStore(s => s.storagePaths);
 
   const closeStudioSettings = useStudioStore(s => s.closeStudioSettings);
   const openStudioSettings = useStudioStore(s => s.openStudioSettings);
@@ -88,6 +105,14 @@ export const StudioSettingsModal: React.FC = () => {
   const importCustomThemeJson = useStudioStore(s => s.importCustomThemeJson);
   const removeCustomTheme = useStudioStore(s => s.removeCustomTheme);
   const setCloseToTray = useStudioStore(s => s.setCloseToTray);
+  const refreshStoragePaths = useStudioStore(s => s.refreshStoragePaths);
+  const pickAndSetStorageDir = useStudioStore(s => s.pickAndSetStorageDir);
+  const setStorageDirOverride = useStudioStore(s => s.setStorageDirOverride);
+  const openStorageDir = useStudioStore(s => s.openStorageDir);
+
+  const [storageBusyTarget, setStorageBusyTarget] = useState<StorageTargetId | null>(null);
+  const [crashRefreshTick, setCrashRefreshTick] = useState(0);
+  void crashRefreshTick;
 
   const [themeJsonInput, setThemeJsonInput] = useState('');
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -153,6 +178,11 @@ export const StudioSettingsModal: React.FC = () => {
     if (!open || section !== 'ai') return;
     void refreshGatewayInfo();
   }, [open, section, refreshGatewayInfo]);
+
+  useEffect(() => {
+    if (!open || section !== 'storage') return;
+    void refreshStoragePaths();
+  }, [open, section, refreshStoragePaths]);
 
   useEffect(() => {
     if (!open) return;
@@ -470,11 +500,57 @@ export const StudioSettingsModal: React.FC = () => {
   };
 
   const navItems: { id: StudioSettingsSection; label: string; icon: React.ReactNode }[] = [
-    { id: 'workspaces', label: '工作台与默认页', icon: <Layers className="w-3.5 h-3.5" /> },
-    { id: 'themes', label: 'UI 主题与换肤', icon: <Palette className="w-3.5 h-3.5" /> },
-    { id: 'ai', label: 'AI 与外部 Agent', icon: <Bot className="w-3.5 h-3.5" /> },
-    { id: 'tray_license', label: '托盘与授权关于', icon: <KeyRound className="w-3.5 h-3.5" /> }
+    { id: 'workspaces', label: '工作台与启动', icon: <Layers className="w-3.5 h-3.5" /> },
+    { id: 'themes', label: '外观与换肤', icon: <Palette className="w-3.5 h-3.5" /> },
+    { id: 'ai', label: '统一 AI 与 Agent', icon: <Bot className="w-3.5 h-3.5" /> },
+    { id: 'storage', label: '存储与崩溃保护', icon: <HardDrive className="w-3.5 h-3.5" /> },
+    { id: 'tray_license', label: '托盘、授权与关于', icon: <KeyRound className="w-3.5 h-3.5" /> }
   ];
+
+  const handlePickStorage = async (target: StorageTargetId, label: string) => {
+    if (!isTauri()) {
+      showFeedback('err', '浏览器预览模式暂不支持修改本地磁盘目录，请在桌面客户端中配置。');
+      return;
+    }
+    setStorageBusyTarget(target);
+    try {
+      const picked = await pickAndSetStorageDir(target);
+      if (picked) {
+        showFeedback('ok', `已更新「${label}」默认存储路径：${picked}`);
+      }
+    } catch (err) {
+      showFeedback('err', `选择存储目录失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setStorageBusyTarget(null);
+    }
+  };
+
+  const handleResetStorage = async (target: StorageTargetId, label: string) => {
+    setStorageBusyTarget(target);
+    try {
+      await setStorageDirOverride(target, undefined);
+      showFeedback('ok', `已恢复「${label}」为系统默认存储路径。`);
+    } catch (err) {
+      showFeedback('err', `恢复默认路径失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setStorageBusyTarget(null);
+    }
+  };
+
+  const handleOpenStorage = async (target: StorageTargetId, label: string) => {
+    if (!isTauri()) {
+      showFeedback('err', '浏览器预览模式无法调用系统资源管理器。');
+      return;
+    }
+    try {
+      const opened = await openStorageDir(target);
+      if (opened) {
+        showFeedback('ok', `已在系统文件夹中打开「${label}」：${opened}`);
+      }
+    } catch (err) {
+      showFeedback('err', `打开存储目录失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
 
   const currentAiPreset = STUDIO_AI_PRESETS.find(p => p.id === aiDraft.presetId);
   const desktopRuntime = isTauri();
@@ -511,16 +587,26 @@ export const StudioSettingsModal: React.FC = () => {
               className="w-6 h-6 rounded-md bg-white p-0.5 border border-slate-300 dark:border-slate-600"
             />
             <Settings className="w-4 h-4" style={{ color: 'var(--koka-accent)' }} />
-            <h3 className="text-sm font-bold">{STUDIO_NAME} 全局设置</h3>
+            <h3 className="text-sm font-bold">{STUDIO_NAME} 主设置</h3>
             <span
-              className="text-[10px] font-mono px-1.5 py-0.5 rounded border"
+              className="text-[10px] font-mono px-1.5 py-0.5 rounded border font-semibold"
+              style={{
+                backgroundColor: 'var(--koka-accent-soft)',
+                borderColor: 'var(--koka-accent)',
+                color: 'var(--koka-accent-text)'
+              }}
+            >
+              {STUDIO_VERSION}
+            </span>
+            <span
+              className="text-[10px] px-1.5 py-0.5 rounded border"
               style={{
                 backgroundColor: 'var(--koka-bg-elevated)',
                 borderColor: 'var(--koka-border)',
                 color: 'var(--koka-text-muted)'
               }}
             >
-              {STUDIO_VERSION}
+              全局 · 影响全部工作台
             </span>
           </div>
           <button
@@ -705,7 +791,30 @@ export const StudioSettingsModal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 3. 同 IP 项目包（koka-workspace.json 跨页只读联动） */}
+                {/* 3. 设置分工与独立运行模式说明（跨工作台联动按设定暂缓） */}
+                {!ipLinkFeatureEnabled ? (
+                  <div
+                    className="p-3.5 rounded-xl border text-[11px] leading-relaxed space-y-1"
+                    style={{
+                      backgroundColor: 'var(--koka-bg-canvas)',
+                      borderColor: 'var(--koka-border)',
+                      color: 'var(--koka-text-muted)'
+                    }}
+                  >
+                    <div className="font-semibold text-xs" style={{ color: 'var(--koka-text-main)' }}>
+                      主设置与各工作台专属设置分工
+                    </div>
+                    <div>
+                      · <strong>KOKAStudio 主设置（当前窗口）</strong>：管理默认启动页、全局皮肤、统一 AI 模型、默认存储目录与系统托盘。
+                    </div>
+                    <div>
+                      · <strong>各工作台专属设置</strong>：游戏画布设置（顶栏右侧）、文档批注偏好（顶栏右侧）、小说创作设置（左侧栏底部），仅作用于对应工作台。
+                    </div>
+                    <div>
+                      · 当前为三工作台独立专注模式，跨工作台联动功能已按设定暂缓启用。
+                    </div>
+                  </div>
+                ) : (
                 <div
                   data-testid="ip-workspace-card"
                   className="p-4 rounded-xl border space-y-3.5"
@@ -950,6 +1059,7 @@ export const StudioSettingsModal: React.FC = () => {
                     </>
                   )}
                 </div>
+                )}
               </div>
             )}
 
@@ -1569,8 +1679,288 @@ export const StudioSettingsModal: React.FC = () => {
               </div>
             )}
 
+            {section === 'storage' && (() => {
+              const docDrafts = listDocCrashDrafts();
+              const gameHasDraft = hasGameRecoveryDraft();
+              const storageRows: Array<{
+                id: StorageTargetId;
+                label: string;
+                desc: string;
+                value: string;
+                isCustom: boolean;
+              }> = [
+                {
+                  id: 'root',
+                  label: '全局默认总根目录',
+                  desc: `默认落在 ${storagePaths.defaultRoot}，未单独覆盖的工作台会自动按子目录归档。`,
+                  value: storagePaths.storageRootDir,
+                  isCustom: storagePaths.isCustomRoot
+                },
+                {
+                  id: 'game',
+                  label: '游戏构建 · 默认存储目录',
+                  desc: '选择或绑定游戏项目文件夹时自动预定位至此目录（随时可自选任意磁盘路径）。',
+                  value: storagePaths.gameDir,
+                  isCustom: storagePaths.isCustomGame
+                },
+                {
+                  id: 'doc',
+                  label: '文档批注 · 默认存储目录',
+                  desc: '打开 Markdown / Typst 文档目录时自动预定位至此目录（随时可自选任意磁盘路径）。',
+                  value: storagePaths.docDir,
+                  isCustom: storagePaths.isCustomDoc
+                },
+                {
+                  id: 'novel',
+                  label: '小说创作 · 默认存储目录',
+                  desc: '打开/新建小说创作库及一键载入《纸上港》示例库时默认存放在此目录下，绝不污染安装目录。',
+                  value: storagePaths.novelDir,
+                  isCustom: storagePaths.isCustomNovel
+                }
+              ];
+
+              return (
+                <div data-testid="studio-storage-section" className="space-y-4">
+                  <div
+                    className="p-4 rounded-xl border space-y-3"
+                    style={{
+                      backgroundColor: 'var(--koka-bg-canvas)',
+                      borderColor: 'var(--koka-border)'
+                    }}
+                  >
+                    <div>
+                      <div className="font-bold text-sm flex items-center gap-1.5">
+                        <HardDrive className="w-4 h-4" style={{ color: 'var(--koka-accent)' }} />
+                        <span>本地默认存储路径与自选目录</span>
+                      </div>
+                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--koka-text-muted)' }}>
+                        所有创作数据 100% 本地明文保存。你可以在此自定义总根目录或各工作台的默认目录；新建与打开文件夹时仍可随时自由切换至任意路径。
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {storageRows.map(row => (
+                        <div
+                          key={row.id}
+                          data-testid={`storage-row-${row.id}`}
+                          className="p-3 rounded-xl border space-y-2"
+                          style={{
+                            backgroundColor: 'var(--koka-bg-surface)',
+                            borderColor: 'var(--koka-border)'
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div>
+                              <div className="font-semibold text-xs flex items-center gap-1.5">
+                                <span>{row.label}</span>
+                                <span
+                                  className="text-[10px] px-1.5 py-0.5 rounded border"
+                                  style={{
+                                    backgroundColor: row.isCustom ? 'var(--koka-accent-soft)' : 'var(--koka-bg-elevated)',
+                                    borderColor: row.isCustom ? 'var(--koka-accent)' : 'var(--koka-border)',
+                                    color: row.isCustom ? 'var(--koka-accent-text)' : 'var(--koka-text-muted)'
+                                  }}
+                                >
+                                  {row.isCustom ? '已自定义' : '系统默认'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] mt-0.5" style={{ color: 'var(--koka-text-muted)' }}>
+                                {row.desc}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <code
+                              className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border text-[11px] font-mono truncate select-all"
+                              style={{
+                                backgroundColor: 'var(--koka-bg-canvas)',
+                                borderColor: 'var(--koka-border)',
+                                color: 'var(--koka-text-main)'
+                              }}
+                              title={row.value}
+                            >
+                              {row.value}
+                            </code>
+                            <button
+                              type="button"
+                              disabled={storageBusyTarget === row.id}
+                              onClick={() => void handlePickStorage(row.id, row.label)}
+                              className="px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer hover:brightness-110 disabled:opacity-50"
+                              style={{
+                                backgroundColor: 'var(--koka-bg-elevated)',
+                                borderColor: 'var(--koka-border-strong)'
+                              }}
+                            >
+                              <FolderOpen className="w-3 h-3" style={{ color: 'var(--koka-accent)' }} />
+                              <span>自选目录</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenStorage(row.id, row.label)}
+                              className="px-2.5 py-1.5 rounded-lg border text-[11px] inline-flex items-center gap-1 cursor-pointer hover:brightness-110"
+                              style={{
+                                backgroundColor: 'var(--koka-bg-elevated)',
+                                borderColor: 'var(--koka-border)'
+                              }}
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>打开</span>
+                            </button>
+                            {row.isCustom && (
+                              <button
+                                type="button"
+                                disabled={storageBusyTarget === row.id}
+                                onClick={() => void handleResetStorage(row.id, row.label)}
+                                className="px-2.5 py-1.5 rounded-lg border text-[11px] inline-flex items-center gap-1 cursor-pointer hover:brightness-110"
+                                style={{
+                                  borderColor: 'var(--koka-border)',
+                                  color: 'var(--koka-text-muted)'
+                                }}
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>恢复默认</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 三工作台崩溃保护与恢复草稿总览 */}
+                  <div
+                    className="p-4 rounded-xl border space-y-3"
+                    style={{
+                      backgroundColor: 'var(--koka-bg-canvas)',
+                      borderColor: 'var(--koka-border)'
+                    }}
+                  >
+                    <div>
+                      <div className="font-bold text-sm flex items-center gap-1.5">
+                        <ShieldAlert className="w-4 h-4 text-emerald-400" />
+                        <span>崩溃保护与历史恢复总览</span>
+                      </div>
+                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--koka-text-muted)' }}>
+                        三个工作台彼此运行在独立错误边界内，单页异常绝不波及另外两个工作台；关闭窗口或退出前均由统一落盘屏障并行保存。
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                      <div
+                        className="p-3 rounded-xl border space-y-1.5"
+                        style={{ backgroundColor: 'var(--koka-bg-surface)', borderColor: 'var(--koka-border)' }}
+                      >
+                        <div className="font-semibold text-xs">游戏构建</div>
+                        <div className="text-[11px]" style={{ color: 'var(--koka-text-muted)' }}>
+                          1.5s 原子写盘 + `.snapshots/` 历史快照 + 离线恢复草稿（{gameHasDraft ? '存在 1 份待恢复草稿' : '无残留草稿'}）。
+                        </div>
+                        {gameHasDraft && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearGameRecoveryDraft();
+                              setCrashRefreshTick(v => v + 1);
+                              showFeedback('ok', '已清理游戏构建未绑定目录的恢复草稿。');
+                            }}
+                            className="text-[11px] text-rose-400 hover:underline cursor-pointer"
+                          >
+                            清除待恢复草稿
+                          </button>
+                        )}
+                      </div>
+
+                      <div
+                        className="p-3 rounded-xl border space-y-1.5"
+                        style={{ backgroundColor: 'var(--koka-bg-surface)', borderColor: 'var(--koka-border)' }}
+                      >
+                        <div className="font-semibold text-xs">文档批注</div>
+                        <div className="text-[11px]" style={{ color: 'var(--koka-text-muted)' }}>
+                          2s 自动落盘 + 外部修改 `mtime` 冲突保护 + 本地崩溃草稿（当前暂存 {docDrafts.length} 篇）。
+                        </div>
+                        {docDrafts.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearAllDocCrashDrafts();
+                              setCrashRefreshTick(v => v + 1);
+                              showFeedback('ok', '已清空文档批注的本地崩溃恢复草稿缓存。');
+                            }}
+                            className="text-[11px] text-rose-400 hover:underline cursor-pointer"
+                          >
+                            清空文档草稿缓存
+                          </button>
+                        )}
+                      </div>
+
+                      <div
+                        className="p-3 rounded-xl border space-y-1.5"
+                        style={{ backgroundColor: 'var(--koka-bg-surface)', borderColor: 'var(--koka-border)' }}
+                      >
+                        <div className="font-semibold text-xs">小说创作</div>
+                        <div className="text-[11px]" style={{ color: 'var(--koka-text-muted)' }}>
+                          防冲突写入队列 + `.ocstudio/journal.jsonl` 创作时间线 + 回收站可恢复 + 退出落盘屏障。
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {section === 'tray_license' && (
               <div className="space-y-4">
+                {/* 版本构成明确标注 */}
+                <div
+                  data-testid="studio-version-card"
+                  className="p-4 rounded-xl border space-y-2.5"
+                  style={{
+                    backgroundColor: 'var(--koka-bg-canvas)',
+                    borderColor: 'var(--koka-border)'
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <img
+                        src={STUDIO_MAIN_ICON}
+                        alt={STUDIO_NAME}
+                        className="w-6 h-6 rounded-md bg-white p-0.5 border border-slate-300 dark:border-slate-600"
+                      />
+                      <span className="font-bold text-sm">{STUDIO_NAME}</span>
+                      <span
+                        className="text-[11px] font-mono px-2 py-0.5 rounded border font-semibold"
+                        style={{
+                          backgroundColor: 'var(--koka-accent-soft)',
+                          borderColor: 'var(--koka-accent)',
+                          color: 'var(--koka-accent-text)'
+                        }}
+                      >
+                        {STUDIO_VERSION}
+                      </span>
+                    </div>
+                    <span className="text-[11px]" style={{ color: 'var(--koka-text-muted)' }}>
+                      两段式版本号（逢 10 进 1） · 本地优先桌面工作台
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
+                    {WORKSPACE_LIST.map(ws => (
+                      <div
+                        key={ws.id}
+                        className="px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2"
+                        style={{
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          borderColor: 'var(--koka-border)'
+                        }}
+                      >
+                        <span className="font-medium truncate">{ws.title}</span>
+                        <span className="font-mono text-[10px] shrink-0" style={{ color: 'var(--koka-text-muted)' }}>
+                          基线 {WORKSPACE_ENGINE_VERSIONS[ws.id]}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
                 <div
                   className="p-4 rounded-xl border flex items-center justify-between gap-4"
                   style={{

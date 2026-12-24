@@ -269,10 +269,11 @@ describe('Markdown 中英文混合字数统计 (wordCount.ts)', () => {
 });
 
 describe('内置示范文档库与适配器本地流程 (docAdapter.ts)', () => {
-  it('默认开箱提供 3 篇中文示范文档且首篇含五类批注样本', async () => {
+  it('默认开箱提供 4 篇中文示范文档（含使用指南）且批注示范篇含五类批注样本', async () => {
     docAdapter.resetDemoVault();
     const tree = await docAdapter.listTree(null);
     expect(tree.map((n) => n.name)).toEqual([
+      '00-使用指南.md',
       '01-批注审稿示范.md',
       '02-世界观设定初稿.md',
       '03-Typst论文样章.typ'

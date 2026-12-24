@@ -61,6 +61,7 @@ import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { KOKA_DND_MIME, SidebarTree, type SidebarDragPayload } from './components/SidebarTree';
 import { TableModal } from './components/TableModal';
 import { TopToolbar } from './components/TopToolbar';
+import { WorkspaceGuideModal } from '@studio/shared/guides/WorkspaceGuideModal';
 import { useAgentBridge } from './hooks/useAgentBridge';
 import { useAppSettings } from './hooks/useAppSettings';
 import { useAutoSave } from './hooks/useAutoSave';
@@ -188,7 +189,9 @@ const CanvasWorkspace: React.FC = () => {
   const [focusTitleNodeId, setFocusTitleNodeId] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<ConfirmDialogRequest | null>(null);
   const [edgeQuickEdit, setEdgeQuickEdit] = useState<EdgeQuickEditState | null>(null);
+  const [leftDragWidth, setLeftDragWidth] = useState<number | null>(null);
   const [rightDragWidth, setRightDragWidth] = useState<number | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440
   );
@@ -925,6 +928,7 @@ const CanvasWorkspace: React.FC = () => {
     [project.activeCanvasId]
   );
 
+  const clampedLeftWidth = Math.min(400, Math.max(180, leftDragWidth ?? prefs.sidebarLeftWidth));
   const maxRightWidth = Math.max(420, Math.round(viewportWidth * 0.82));
   const standardRightWidth = 380;
   const wideRightWidth = Math.min(maxRightWidth, Math.max(540, Math.round(viewportWidth * 0.48)));
@@ -1016,12 +1020,44 @@ const CanvasWorkspace: React.FC = () => {
     updatePrefs({ sidebarRightWidth: nextWidth });
   }, [expandedRightWidth, rightDrawerMode, updatePrefs, wideRightWidth]);
 
+  const handleStartResizeLeftDrawer = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = clampedLeftWidth;
+      let latest = startWidth;
+      const prevUserSelect = document.body.style.userSelect;
+      const prevCursor = document.body.style.cursor;
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'col-resize';
+
+      const onMove = (ev: MouseEvent) => {
+        const delta = ev.clientX - startX;
+        latest = Math.min(400, Math.max(180, Math.round(startWidth + delta)));
+        setLeftDragWidth(latest);
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.style.userSelect = prevUserSelect;
+        document.body.style.cursor = prevCursor;
+        setLeftDragWidth(null);
+        updatePrefs({ sidebarLeftWidth: latest });
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [clampedLeftWidth, updatePrefs]
+  );
+
   const handleStartResizeRightDrawer = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault();
       const startX = e.clientX;
       const startWidth = clampedRightWidth;
       let latest = startWidth;
+      const prevUserSelect = document.body.style.userSelect;
+      const prevCursor = document.body.style.cursor;
       document.body.style.userSelect = 'none';
       document.body.style.cursor = 'col-resize';
 
@@ -1033,8 +1069,8 @@ const CanvasWorkspace: React.FC = () => {
       const onUp = () => {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
-        document.body.style.userSelect = '';
-        document.body.style.cursor = '';
+        document.body.style.userSelect = prevUserSelect;
+        document.body.style.cursor = prevCursor;
         setRightDragWidth(null);
         updatePrefs({ sidebarRightWidth: latest });
       };
@@ -1268,6 +1304,7 @@ const CanvasWorkspace: React.FC = () => {
           onAutoLayout={handleAutoLayout}
           onOpenSnapshots={handleOpenSnapshots}
           onRequestResetTemplate={handleRequestResetTemplate}
+          onOpenGuide={() => setGuideOpen(true)}
           onOpenSettings={() => {
             setSettingsInitialTab('general');
             setSettingsOpen(true);
@@ -1286,6 +1323,9 @@ const CanvasWorkspace: React.FC = () => {
             <>
               {prefs.sidebarLeftOpen ? (
                 <SidebarTree
+                  width={clampedLeftWidth}
+                  onStartResize={handleStartResizeLeftDrawer}
+                  onResetWidth={() => updatePrefs({ sidebarLeftWidth: 240 })}
                   onCollapse={handleToggleLeftSidebar}
                   onRequestDeleteCanvas={handleRequestDeleteCanvas}
                   onNodeCreated={handleNodeCreated}
@@ -1954,6 +1994,16 @@ const CanvasWorkspace: React.FC = () => {
             onCancel={() => setConfirmState(null)}
           />
         )}
+
+        <WorkspaceGuideModal
+          workspaceId="game"
+          open={guideOpen}
+          onClose={() => setGuideOpen(false)}
+          onLoadDemo={() => {
+            setGuideOpen(false);
+            handleRequestResetTemplate('showcase', '引导示例：王国与恶魔');
+          }}
+        />
 
         {toast && (
           <div className="fixed bottom-9 right-5 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white text-xs font-semibold shadow-xl">

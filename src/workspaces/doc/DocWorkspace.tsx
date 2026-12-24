@@ -43,8 +43,16 @@ import {
   type LineDisplayMode,
   type NoteGroupMode
 } from './core/docHelpers';
+import {
+  clearDocCrashDraft,
+  getDocCrashDraft,
+  saveDocCrashDraft,
+  type DocCrashDraft
+} from './core/docCrashRecovery';
 import { buildAnnotatedHtml, buildZip, placeholderImages } from './core/exportMd';
 import { renderReadingMarkdown } from './core/markdownRender';
+import { WorkspaceGuideModal } from '@studio/shared/guides/WorkspaceGuideModal';
+import { DocPreferencesModal } from './components/DocPreferencesModal';
 import { DocTopBar, type DocViewMode } from './components/DocTopBar';
 import { DocFileTree } from './components/DocFileTree';
 import { DocOutlinePane } from './components/DocOutlinePane';
@@ -121,22 +129,35 @@ function triggerBrowserDownload(filename: string, data: BlobPart, mime: string):
 const DOC_UI_PREFS_KEY = 'kokastudio.doc.ui.prefs.v1';
 
 interface DocUiPrefs {
+  autoSaveEnabled: boolean;
   lineMode: LineDisplayMode;
   groupMode: NoteGroupMode;
   showSidebarNumbers: boolean;
   showBodyNumbers: boolean;
   wideWidth: boolean;
   notesPanelOpen: boolean;
+  sidebarWidth: number;
+  outlineWidth: number;
+  notesWidth: number;
 }
 
 const DEFAULT_DOC_UI_PREFS: DocUiPrefs = {
+  autoSaveEnabled: true,
   lineMode: 'current',
   groupMode: 'h2',
   showSidebarNumbers: true,
   showBodyNumbers: false,
   wideWidth: false,
-  notesPanelOpen: true
+  notesPanelOpen: true,
+  sidebarWidth: 240,
+  outlineWidth: 210,
+  notesWidth: 340
 };
+
+function clampWidth(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
 
 function loadDocUiPrefs(): DocUiPrefs {
   try {
@@ -144,6 +165,7 @@ function loadDocUiPrefs(): DocUiPrefs {
     if (!raw) return DEFAULT_DOC_UI_PREFS;
     const parsed = JSON.parse(raw) as Partial<DocUiPrefs>;
     return {
+      autoSaveEnabled: typeof parsed.autoSaveEnabled === 'boolean' ? parsed.autoSaveEnabled : true,
       lineMode:
         parsed.lineMode === 'current' || parsed.lineMode === 'all' || parsed.lineMode === 'off'
           ? parsed.lineMode
@@ -155,7 +177,10 @@ function loadDocUiPrefs(): DocUiPrefs {
       showSidebarNumbers: typeof parsed.showSidebarNumbers === 'boolean' ? parsed.showSidebarNumbers : true,
       showBodyNumbers: typeof parsed.showBodyNumbers === 'boolean' ? parsed.showBodyNumbers : false,
       wideWidth: typeof parsed.wideWidth === 'boolean' ? parsed.wideWidth : false,
-      notesPanelOpen: typeof parsed.notesPanelOpen === 'boolean' ? parsed.notesPanelOpen : true
+      notesPanelOpen: typeof parsed.notesPanelOpen === 'boolean' ? parsed.notesPanelOpen : true,
+      sidebarWidth: clampWidth(parsed.sidebarWidth, 240, 170, 420),
+      outlineWidth: clampWidth(parsed.outlineWidth, 210, 150, 340),
+      notesWidth: clampWidth(parsed.notesWidth, 340, 260, 560)
     };
   } catch {
     return DEFAULT_DOC_UI_PREFS;
@@ -205,6 +230,7 @@ export const DocWorkspace: React.FC = () => {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
   const [conflictState, setConflictState] = useState<ConflictBannerState | null>(null);
+  const [pendingCrashDraft, setPendingCrashDraft] = useState<DocCrashDraft | null>(null);
 
   // 视图与面板布局开关（持久化偏好 + 按视口宽度自适应展开）
   const [uiPrefs, setUiPrefs] = useState<DocUiPrefs>(() => loadDocUiPrefs());
@@ -218,11 +244,21 @@ export const DocWorkspace: React.FC = () => {
 
   const [viewMode, setViewMode] = useState<DocViewMode>('reading');
   const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window === 'undefined' ? true : window.innerWidth >= 1040
+    typeof window === 'undefined' ? true : window.innerWidth >= 860
   );
   const [outlineOpen, setOutlineOpen] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 1280
   );
+  const [dragSidebarWidth, setDragSidebarWidth] = useState<number | null>(null);
+  const [dragOutlineWidth, setDragOutlineWidth] = useState<number | null>(null);
+  const [dragNotesWidth, setDragNotesWidth] = useState<number | null>(null);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  const effectiveSidebarWidth = dragSidebarWidth ?? uiPrefs.sidebarWidth;
+  const effectiveOutlineWidth = dragOutlineWidth ?? uiPrefs.outlineWidth;
+  const effectiveNotesWidth = dragNotesWidth ?? uiPrefs.notesWidth;
+  const autoSaveEnabled = uiPrefs.autoSaveEnabled;
   const notesPanelOpen = uiPrefs.notesPanelOpen;
   const lineMode = uiPrefs.lineMode;
   const groupMode = uiPrefs.groupMode;
@@ -370,6 +406,13 @@ export const DocWorkspace: React.FC = () => {
         setSavedContent(res.content);
         setBaseMtimeMs(res.mtimeMs);
         setConflictState(null);
+        const crashDraft = getDocCrashDraft(dir, res.relPath);
+        if (crashDraft && crashDraft.content !== res.content) {
+          setPendingCrashDraft(crashDraft);
+        } else {
+          setPendingCrashDraft(null);
+          if (crashDraft) clearDocCrashDraft(dir, res.relPath);
+        }
         setActiveNoteId(null);
         setHoveredNoteId(null);
         setTypstResult(null);
@@ -593,6 +636,8 @@ export const DocWorkspace: React.FC = () => {
         setBaseMtimeMs(res.mtimeMs);
         setLastSavedAt(formatDocClockNow());
         setConflictState(null);
+        setPendingCrashDraft(null);
+        clearDocCrashDraft(cur.rootDir, cur.activePath);
         if (!silent) {
           showToast('文档已保存', 'success');
         }
@@ -611,9 +656,18 @@ export const DocWorkspace: React.FC = () => {
     [handleCompileTypst, refreshGitInfo, showToast]
   );
 
-  // 2 秒防抖自动保存（还原 KOKA-MKEditor §3 停止输入后约 2 秒自动落盘）
+  // 脏改动 600ms 节流写入崩溃恢复草稿（意外断电或崩溃重启后可一键恢复）
   useEffect(() => {
-    if (!dirty || !activePath || conflictState || saving) return;
+    if (!dirty || !activePath) return;
+    const timer = window.setTimeout(() => {
+      saveDocCrashDraft(rootDir, activePath, content, baseMtimeMs ?? 0);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [dirty, activePath, rootDir, content, baseMtimeMs]);
+
+  // 2 秒防抖自动保存（还原 KOKA-MKEditor §3 停止输入后约 2 秒自动落盘，可在「文档批注偏好」开关）
+  useEffect(() => {
+    if (!autoSaveEnabled || !dirty || !activePath || conflictState || saving) return;
     if (autoSaveTimerRef.current !== null) {
       window.clearTimeout(autoSaveTimerRef.current);
     }
@@ -627,7 +681,7 @@ export const DocWorkspace: React.FC = () => {
         autoSaveTimerRef.current = null;
       }
     };
-  }, [dirty, activePath, content, conflictState, saving, handleSave]);
+  }, [autoSaveEnabled, dirty, activePath, content, conflictState, saving, handleSave]);
 
   // 注册到 KOKAStudio 三工作台统一退出与托盘落盘屏障
   useEffect(() => {
@@ -771,7 +825,60 @@ export const DocWorkspace: React.FC = () => {
     };
   }, [scheduleRedrawLines]);
 
-  // 严格作用域限定的快捷键（绝不串页、不与工作台切换弹窗或全局设置冲突）
+  // 三侧栏拖拽调宽辅助函数（无损还原 body.style，拖拽结束自动持久化并重绘连线）
+  const startPaneResize = useCallback(
+    (
+      e: React.MouseEvent,
+      pane: 'sidebar' | 'outline' | 'notes',
+      startWidth: number,
+      min: number,
+      max: number,
+      direction: 1 | -1
+    ) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      let latest = startWidth;
+      const prevCursor = document.body.style.cursor;
+      const prevUserSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const applyLive = (w: number) => {
+        if (pane === 'sidebar') setDragSidebarWidth(w);
+        else if (pane === 'outline') setDragOutlineWidth(w);
+        else setDragNotesWidth(w);
+      };
+
+      const onMove = (ev: MouseEvent) => {
+        const delta = (ev.clientX - startX) * direction;
+        latest = Math.min(max, Math.max(min, Math.round(startWidth + delta)));
+        applyLive(latest);
+        scheduleRedrawLines();
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevUserSelect;
+        if (pane === 'sidebar') {
+          setDragSidebarWidth(null);
+          updateUiPrefs({ sidebarWidth: latest });
+        } else if (pane === 'outline') {
+          setDragOutlineWidth(null);
+          updateUiPrefs({ outlineWidth: latest });
+        } else {
+          setDragNotesWidth(null);
+          updateUiPrefs({ notesWidth: latest });
+        }
+        scheduleRedrawLines();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [scheduleRedrawLines, updateUiPrefs]
+  );
+
+  // 严格作用域限定的快捷键（绝不串页、不与工作台切换弹窗或主设置冲突）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const studio = useStudioStore.getState();
@@ -801,11 +908,14 @@ export const DocWorkspace: React.FC = () => {
         if (activeEl?.closest('.ProseMirror')) return;
         e.preventDefault();
         setSidebarOpen((prev) => !prev);
+      } else if (key === '\\' && !latestStateRef.current.isTypstFile) {
+        e.preventDefault();
+        updateUiPrefs({ notesPanelOpen: !notesPanelOpen });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleChangeViewModeSafe, handleSave, viewMode, wordStatsOpen]);
+  }, [handleChangeViewModeSafe, handleSave, notesPanelOpen, updateUiPrefs, viewMode, wordStatsOpen]);
 
   // 批注纯逻辑写回操作
   const applyBlockEdit = useCallback(
@@ -1303,6 +1413,8 @@ export const DocWorkspace: React.FC = () => {
           });
         }}
         onToggleFind={() => setFindOpen((p) => !p)}
+        onOpenGuide={() => setGuideOpen(true)}
+        onOpenPreferences={() => setPreferencesOpen(true)}
         onSave={() => void handleSave(false, false)}
         onSelectRootDir={() => void handleSelectRootDir()}
         onSwitchRootDir={(dir) => void loadWorkspaceRoot(dir)}
@@ -1315,38 +1427,106 @@ export const DocWorkspace: React.FC = () => {
         onExportZip={handleExportZip}
       />
 
-      {/* 四栏主工作区 */}
+      {/* 四栏主工作区（三侧栏均支持拖拽调宽与双击复位） */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {/* 第一栏：左侧文件树 */}
+        {/* 第一栏：左侧文档列表 */}
         {sidebarOpen && (
-          <DocFileTree
-            tree={tree}
-            activePath={activePath}
-            dirtyPath={dirty ? activePath : null}
-            favorites={favorites}
-            onSelectFile={(relPath) => void handleSelectFileSafe(relPath)}
-            onToggleFavorite={handleToggleFavorite}
-            onCreateFile={handleCreateFile}
-            onRenameFile={handleRenameFile}
-            onDeleteFile={handleDeleteFile}
-          />
+          <>
+            <DocFileTree
+              width={effectiveSidebarWidth}
+              tree={tree}
+              activePath={activePath}
+              dirtyPath={dirty ? activePath : null}
+              favorites={favorites}
+              onSelectFile={(relPath) => void handleSelectFileSafe(relPath)}
+              onToggleFavorite={handleToggleFavorite}
+              onCreateFile={handleCreateFile}
+              onRenameFile={handleRenameFile}
+              onDeleteFile={handleDeleteFile}
+            />
+            <div
+              role="separator"
+              data-testid="doc-sidebar-resizer"
+              aria-orientation="vertical"
+              aria-label="拖拽调整左侧文档列表宽度"
+              onMouseDown={(e) => startPaneResize(e, 'sidebar', effectiveSidebarWidth, 170, 420, 1)}
+              onDoubleClick={() => updateUiPrefs({ sidebarWidth: DEFAULT_DOC_UI_PREFS.sidebarWidth })}
+              title="拖拽调整文档列表宽度（双击恢复默认 240px）"
+              className="w-1.5 -ml-0.5 shrink-0 cursor-col-resize hover:bg-emerald-500/35 active:bg-emerald-500/55 transition-colors z-20"
+            />
+          </>
         )}
 
         {/* 第二栏：可折叠 H1–H3 大纲竖条 */}
         {outlineOpen && !isTypstFile && (
-          <DocOutlinePane
-            headings={headings}
-            notes={notes}
-            activeHeadingLine={activeHeadingLine}
-            onJumpToHeading={handleJumpToHeading}
-            onClose={() => setOutlineOpen(false)}
-          />
+          <>
+            <DocOutlinePane
+              width={effectiveOutlineWidth}
+              headings={headings}
+              notes={notes}
+              activeHeadingLine={activeHeadingLine}
+              onJumpToHeading={handleJumpToHeading}
+              onClose={() => setOutlineOpen(false)}
+            />
+            <div
+              role="separator"
+              data-testid="doc-outline-resizer"
+              aria-orientation="vertical"
+              aria-label="拖拽调整大纲栏宽度"
+              onMouseDown={(e) => startPaneResize(e, 'outline', effectiveOutlineWidth, 150, 340, 1)}
+              onDoubleClick={() => updateUiPrefs({ outlineWidth: DEFAULT_DOC_UI_PREFS.outlineWidth })}
+              title="拖拽调整大纲栏宽度（双击恢复默认 210px）"
+              className="w-1.5 -ml-0.5 shrink-0 cursor-col-resize hover:bg-emerald-500/35 active:bg-emerald-500/55 transition-colors z-20"
+            />
+          </>
         )}
 
         {/* 第三栏（正文）+ 第四栏（右侧批注协作栏）+ 跨栏 SVG 贝塞尔连线层 */}
         <div ref={stageRef} className="flex-1 min-w-0 flex overflow-hidden relative">
           {/* 中央文档区（第三栏） */}
           <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
+            {/* 崩溃保护未落盘草稿恢复横幅 */}
+            {pendingCrashDraft && (
+              <div
+                data-testid="doc-crash-recovery-banner"
+                className="px-4 py-2 border-b border-emerald-500/45 bg-emerald-500/12 flex items-center justify-between gap-3 text-xs shrink-0"
+              >
+                <div className="flex items-center gap-2 min-w-0 text-emerald-600 dark:text-emerald-300">
+                  <ShieldAlert className="w-4 h-4 shrink-0 text-emerald-400" />
+                  <span className="truncate">
+                    检测到上次异常中断前的未落盘草稿（更新于{' '}
+                    {new Date(pendingCrashDraft.updatedAt).toLocaleTimeString('zh-CN', { hour12: false })}），是否恢复？
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="doc-crash-recover-btn"
+                    onClick={() => {
+                      setContent(pendingCrashDraft.content);
+                      setPendingCrashDraft(null);
+                      showToast('已恢复未落盘草稿，请确认后保存', 'success');
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                  >
+                    恢复草稿
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="doc-crash-discard-btn"
+                    onClick={() => {
+                      if (activePath) clearDocCrashDraft(rootDir, activePath);
+                      setPendingCrashDraft(null);
+                      showToast('已丢弃本地崩溃草稿', 'info');
+                    }}
+                    className="px-2.5 py-1 rounded-md border border-emerald-500/40 hover:bg-emerald-500/15 font-medium cursor-pointer"
+                  >
+                    丢弃草稿
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* 乐观并发冲突非阻塞提示条 */}
             {conflictState && (
               <div className="px-4 py-2 border-b border-amber-500/45 bg-amber-500/12 flex items-center justify-between gap-3 text-xs shrink-0">
@@ -1485,10 +1665,22 @@ export const DocWorkspace: React.FC = () => {
             )}
           </main>
 
-          {/* 第四栏：右侧批注协作栏（w-[340px]） */}
+          {/* 第四栏：右侧批注协作栏（可拖拽 260–560px，双击复位） */}
           {!isTypstFile && notesPanelOpen && (
-            <DocNotesPanel
-              docTitle={activePath ? stripExt(activePath) : '未命名文档'}
+            <>
+              <div
+                role="separator"
+                data-testid="doc-notes-resizer"
+                aria-orientation="vertical"
+                aria-label="拖拽调整右侧批注协作栏宽度"
+                onMouseDown={(e) => startPaneResize(e, 'notes', effectiveNotesWidth, 260, 560, -1)}
+                onDoubleClick={() => updateUiPrefs({ notesWidth: DEFAULT_DOC_UI_PREFS.notesWidth })}
+                title="拖拽调整右侧批注栏宽度（双击恢复默认 340px）"
+                className="w-1.5 -mr-0.5 shrink-0 cursor-col-resize hover:bg-emerald-500/35 active:bg-emerald-500/55 transition-colors z-20"
+              />
+              <DocNotesPanel
+                width={effectiveNotesWidth}
+                docTitle={activePath ? stripExt(activePath) : '未命名文档'}
               markdown={content}
               notes={notes}
               headings={headings}
@@ -1525,6 +1717,7 @@ export const DocWorkspace: React.FC = () => {
               onNotify={showToast}
               onScrollLayout={scheduleRedrawLines}
             />
+            </>
           )}
 
           {/* SVG 实时原文贝塞尔连线层（覆盖中央正文与右侧批注栏之间） */}
@@ -1624,6 +1817,50 @@ export const DocWorkspace: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* 文档批注专属局部偏好弹窗（与 KOKAStudio 主设置分离） */}
+      <DocPreferencesModal
+        open={preferencesOpen}
+        rootDir={rootDir}
+        prefs={{
+          autoSaveEnabled,
+          lineMode,
+          groupMode,
+          showSidebarNumbers,
+          showBodyNumbers,
+          wideWidth,
+          sidebarWidth: uiPrefs.sidebarWidth,
+          outlineWidth: uiPrefs.outlineWidth,
+          notesWidth: uiPrefs.notesWidth
+        }}
+        onUpdatePrefs={(patch) => updateUiPrefs(patch)}
+        onResetPaneWidths={() => {
+          updateUiPrefs({
+            sidebarWidth: DEFAULT_DOC_UI_PREFS.sidebarWidth,
+            outlineWidth: DEFAULT_DOC_UI_PREFS.outlineWidth,
+            notesWidth: DEFAULT_DOC_UI_PREFS.notesWidth
+          });
+          showToast('已恢复三侧栏默认宽度', 'info');
+        }}
+        onOpenGuide={() => setGuideOpen(true)}
+        onResetDemo={() => void handleResetDemo()}
+        onClose={() => setPreferencesOpen(false)}
+      />
+
+      {/* 文档批注使用指南与内置示范库引导 */}
+      <WorkspaceGuideModal
+        workspaceId="doc"
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onLoadDemo={() => {
+          setGuideOpen(false);
+          if (rootDir) {
+            void loadWorkspaceRoot(null, '00-使用指南.md');
+          } else {
+            void handleResetDemo();
+          }
+        }}
+      />
 
       {/* 非阻塞轻量操作提示 */}
       {toast && (

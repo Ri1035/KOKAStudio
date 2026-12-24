@@ -65,6 +65,8 @@ interface DocTopBarProps {
   onToggleWideWidth: () => void;
   onToggleGitDrawer: () => void;
   onToggleFind: () => void;
+  onOpenGuide: () => void;
+  onOpenPreferences: () => void;
   onSave: () => void;
   onSelectRootDir: () => void;
   onSwitchRootDir: (dirPath: string) => void;
@@ -105,6 +107,8 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
   onToggleWideWidth,
   onToggleGitDrawer,
   onToggleFind,
+  onOpenGuide,
+  onOpenPreferences,
   onSave,
   onSelectRootDir,
   onSwitchRootDir,
@@ -117,7 +121,7 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
   onExportZip
 }) => {
   const colorMode = useStudioStore((s) => s.colorMode);
-  const openStudioSettings = useStudioStore((s) => s.openStudioSettings);
+  const ipLinkFeatureEnabled = useStudioStore((s) => s.ipLinkFeatureEnabled);
   const toggleLightDarkMode = useStudioStore((s) => s.toggleLightDarkMode);
   const ipBundle = useIpWorkspaceStore((s) => s.bundle);
   const mountInDocWorkspace = useIpWorkspaceStore((s) => s.mountInDocWorkspace);
@@ -381,7 +385,8 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
                 </>
               )}
 
-              {/* 跨工作台快捷审稿分组 */}
+              {/* 跨工作台快捷审稿分组（按用户设定默认暂缓，待开启联动后自动呈现） */}
+              {ipLinkFeatureEnabled && (
               <div
                 data-testid="doc-cross-mount-section"
                 className="mt-1 pt-1 border-t space-y-0.5"
@@ -433,6 +438,7 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
                   </div>
                 </button>
               </div>
+              )}
 
               <div className="my-1 border-t" style={{ borderColor: 'var(--koka-border)' }} />
 
@@ -748,11 +754,25 @@ export const DocTopBar: React.FC<DocTopBarProps> = ({
 
         <button
           type="button"
-          onClick={() => openStudioSettings('workspaces')}
+          data-testid="doc-guide-btn"
+          onClick={onOpenGuide}
           className={iconBtnClass(false)}
           style={iconBtnStyle(false)}
-          title="打开全局设置"
-          aria-label="打开全局设置"
+          title="文档批注使用指南与内置示例"
+          aria-label="文档批注使用指南"
+        >
+          <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+          <span className="hidden 2xl:inline text-[11px]">指南</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="doc-local-settings-btn"
+          onClick={onOpenPreferences}
+          className={iconBtnClass(false)}
+          style={iconBtnStyle(false)}
+          title="文档批注偏好（仅当前工作台：自动保存 / 连线 / 分块 / 侧栏 / 崩溃草稿）"
+          aria-label="文档批注偏好"
         >
           <Settings className="w-3.5 h-3.5" />
         </button>
