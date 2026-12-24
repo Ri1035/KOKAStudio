@@ -32,6 +32,10 @@ fn default_close_to_tray() -> bool {
     true
 }
 
+fn default_backup_reminder_days() -> u32 {
+    7
+}
+
 /// 三合一宿主外壳全局持久化配置（对应 `studio_settings.json`）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
@@ -55,6 +59,15 @@ pub struct StudioShellSettings {
     /// 「小说创作」默认创作库存储目录（空则落在 `<storage_root_dir>\小说创作`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub novel_storage_dir: Option<String>,
+    /// 本地增量 ZIP 备份默认保存目录（空则落在 `<storage_root_dir>\.koka_backups`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
+    /// 定期本地备份提醒周期（单位：天，默认 7 天，0 表示关闭提醒）。
+    #[serde(default = "default_backup_reminder_days")]
+    pub backup_reminder_days: u32,
+    /// 最近一次成功创建本地备份的 Unix 毫秒时间戳。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_backup_at_ms: Option<u64>,
 }
 
 impl Default for StudioShellSettings {
@@ -68,6 +81,9 @@ impl Default for StudioShellSettings {
             game_storage_dir: None,
             doc_storage_dir: None,
             novel_storage_dir: None,
+            backup_dir: None,
+            backup_reminder_days: default_backup_reminder_days(),
+            last_backup_at_ms: None,
         }
     }
 }
@@ -530,6 +546,175 @@ pub struct NovelSearchHit {
     pub score: f64,
 }
 
+// ==================== 本地数据健康巡检、回收与增量备份协议结构 ====================
+
+/// 触发统一本地数据健康巡检的目录入参。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthAuditRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub novel_dir: Option<String>,
+}
+
+/// 单条本地数据健康巡检问题记录。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthIssue {
+    pub id: String,
+    pub workspace: WorkspaceId,
+    /// `broken_portal` | `missing_image` | `missing_table` | `orphan_asset` | `broken_wikilink` | `invalid_json`
+    pub category: String,
+    /// `error` | `warning` | `info`
+    pub severity: String,
+    pub title: String,
+    pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rel_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(default)]
+    pub reclaimable: bool,
+}
+
+/// 单个工作台的巡检概览统计。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceAuditSummary {
+    pub workspace: WorkspaceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_dir: Option<String>,
+    pub scanned: bool,
+    pub file_count: usize,
+    pub total_bytes: u64,
+    pub issue_count: usize,
+    pub reclaimable_count: usize,
+    pub reclaimable_bytes: u64,
+}
+
+/// 三工作台聚合本地数据健康巡检报告。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthAuditReport {
+    pub audited_at_ms: u64,
+    pub summaries: Vec<WorkspaceAuditSummary>,
+    pub issues: Vec<HealthIssue>,
+    pub total_issues: usize,
+    pub reclaimable_count: usize,
+    pub reclaimable_bytes: u64,
+}
+
+/// 孤立附件安全回收请求（移入 `.koka_trash_audit/<时间戳>/`，绝不硬删除）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanOrphansRequest {
+    pub workspace: WorkspaceId,
+    pub root_dir: String,
+    pub rel_paths: Vec<String>,
+}
+
+/// 孤立附件安全回收回执。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanOrphansResult {
+    pub moved_count: usize,
+    pub reclaimed_bytes: u64,
+    pub trash_dir: String,
+    #[serde(default)]
+    pub skipped: Vec<String>,
+}
+
+/// 备份包内单文件 SHA-256 校验记录。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupFileDigest {
+    pub rel_path: String,
+    pub sha256: String,
+    pub size_bytes: u64,
+}
+
+/// 相对同工作台上一次备份的增量文件变更统计。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupDiffStats {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_backup_file: Option<String>,
+    pub added: usize,
+    pub modified: usize,
+    pub removed: usize,
+    pub unchanged: usize,
+}
+
+/// ZIP 备份包内置清单（`koka-backup-manifest.json`）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupManifest {
+    pub format_version: u32,
+    pub workspace: WorkspaceId,
+    pub source_dir: String,
+    pub label: String,
+    pub created_at_ms: u64,
+    pub file_count: usize,
+    pub total_raw_bytes: u64,
+    #[serde(default)]
+    pub diff: BackupDiffStats,
+    #[serde(default)]
+    pub files: Vec<BackupFileDigest>,
+}
+
+/// 创建本地增量压缩 ZIP 备份的请求体。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupCreateRequest {
+    pub workspace: WorkspaceId,
+    pub source_dir: String,
+    pub backup_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// 历史备份清单列表条目。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupEntryInfo {
+    pub file_name: String,
+    pub file_path: String,
+    pub archive_bytes: u64,
+    pub workspace: WorkspaceId,
+    pub source_dir: String,
+    pub label: String,
+    pub created_at_ms: u64,
+    pub file_count: usize,
+    pub total_raw_bytes: u64,
+    #[serde(default)]
+    pub diff: BackupDiffStats,
+}
+
+/// 从指定 ZIP 备份包一键安全回滚的请求体。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupRestoreRequest {
+    pub backup_file: String,
+    pub target_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety_backup_dir: Option<String>,
+}
+
+/// 回滚完成回执（含回滚前自动保护快照文件路径）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupRestoreResult {
+    pub restored_files: usize,
+    pub target_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety_backup_file: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -917,6 +1102,60 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<StudioStoragePathsInfo>(val).unwrap(),
             info
+        );
+    }
+
+    #[test]
+    fn maintenance_and_backup_protocol_camel_case_roundtrip() {
+        let issue = HealthIssue {
+            id: "game:orphan:assets/old.png".to_string(),
+            workspace: WorkspaceId::Game,
+            category: "orphan_asset".to_string(),
+            severity: "info".to_string(),
+            title: "未引用的本地附件".to_string(),
+            detail: "assets/old.png 未被任何节点引用".to_string(),
+            rel_path: Some("assets/old.png".to_string()),
+            source_path: None,
+            size_bytes: Some(2048),
+            reclaimable: true,
+        };
+        let issue_val = serde_json::to_value(&issue).unwrap();
+        assert_eq!(issue_val["relPath"], "assets/old.png");
+        assert_eq!(issue_val["sizeBytes"], 2048);
+        assert_eq!(issue_val["reclaimable"], true);
+        assert_eq!(
+            serde_json::from_value::<HealthIssue>(issue_val).unwrap(),
+            issue
+        );
+
+        let entry = BackupEntryInfo {
+            file_name: "kokastudio-game-1700000000000.zip".to_string(),
+            file_path: "D:/Backups/kokastudio-game-1700000000000.zip".to_string(),
+            archive_bytes: 1024,
+            workspace: WorkspaceId::Game,
+            source_dir: "D:/GameProj".to_string(),
+            label: "日常备份".to_string(),
+            created_at_ms: 1700000000000,
+            file_count: 5,
+            total_raw_bytes: 4096,
+            diff: BackupDiffStats {
+                base_backup_file: Some("kokastudio-game-1699999999999.zip".to_string()),
+                added: 1,
+                modified: 2,
+                removed: 0,
+                unchanged: 2,
+            },
+        };
+        let entry_val = serde_json::to_value(&entry).unwrap();
+        assert_eq!(entry_val["fileName"], "kokastudio-game-1700000000000.zip");
+        assert_eq!(entry_val["archiveBytes"], 1024);
+        assert_eq!(
+            entry_val["diff"]["baseBackupFile"],
+            "kokastudio-game-1699999999999.zip"
+        );
+        assert_eq!(
+            serde_json::from_value::<BackupEntryInfo>(entry_val).unwrap(),
+            entry
         );
     }
 }

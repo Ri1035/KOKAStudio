@@ -4,6 +4,27 @@
 
 ---
 
+## 2026-12-24 — `v2.2` 本地健康巡检、增量 ZIP 备份安全回滚、可视化 UI 主题工坊与桌面正式交付
+
+- **范围与架构落地**：
+  - **Rust 维护引擎（`crates/studio-core/src/maintenance.rs` + `studio-protocol` + `src-tauri`）**：
+    - 为 `studio-core` 接入工作区 `zip` / `sha2` / `walkdir` / `regex`，实现三工作台统一健康巡检（游戏失效传送门/缺图/缺外部表/孤立附件、文档缺图/孤立附件、小说 `[[断链]]`/缺附件/孤立附件，兼容单项目目录与默认存储总目录自动探测）、孤立附件安全移入 `.koka_trash_audit/<时间戳>/`（二次路径保护绝不硬删）、带每文件 SHA-256 与相对上次增量统计的 Deflate ZIP 备份及防 Zip Slip + 回滚前 `pre-restore-safety-*.zip` 保护快照的一键回滚。
+    - 协议扩展 `StudioShellSettings`（`backupDir` / `backupReminderDays` / `lastBackupAtMs`）及 12 项巡检/备份 DTO，并在 `src-tauri` 注册 6 项 `core_*` 命令。
+  - **前端主题工坊与巡检维护界面**：
+    - 新建 `src/shared/theme/themeWorkshop.ts` 与 `src/shared/shell/ThemeWorkshopPanel.tsx`：5 核心色智能派生 13 项色板、4 套调色盘灵感、WCAG 2.1 对比度评级、三合一微缩实时预览、全局试看与桌面端原生导出 JSON。
+    - 新建 `src/shared/shell/MaintenancePanel.tsx` 并在 `StudioSettingsModal` 左侧栏新增独立「巡检与备份」页签，整合统一巡检、孤立附件勾选安全回收、崩溃草稿清理、自选备份目录、定期备份提醒周期、历史 ZIP 备份清单与二次确认安全回滚。
+- **全量测试与正式打包实机验证**：
+  - `npm test`：**139 files / 1,030 tests passed**（新增 `tests/v22/themeWorkshopAndMaintenance.test.ts` 6 项）；`tsc --noEmit` & `npm run build`：0 errors。
+  - 桌面端 `cargo test --workspace`：**140 tests passed**；激活后端 `server/license-server` `cargo test`：**5 tests passed**；`cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**。
+  - `npm run verify:clean`：`v2.2` 合规校验通过；三大只读源仓库核验 0 改动。
+  - `npm run tauri:build`（`opt-level = 3` 性能优先正式构建）：
+    - NSIS 简体中文安装包：`11,767,087` 字节（**`11.22 MiB`**，`release/KOKAStudio_v2.2_x64-setup.exe`）
+    - 独立主程序：`31,639,040` 字节（**`30.17 MiB`**，`release/KOKAStudio_v2.2.exe`）
+    - 已清理 `release/KOKAStudio_v2.0*` 旧归档，保留 `节点地图-KOKA 3.0.0`。
+  - 本机静默安装 `KOKAStudio_v2.2_x64-setup.exe /S` 并直接启动 `C:\Users\29969\AppData\Local\KOKAStudio\koka-studio.exe` 实机核验：`DisplayVersion: 2.2.0`、`examples/` 87 文件完整嵌套目录树、主窗口标题 `KOKAStudio v2.2` 及双本机网关实时响应正常。
+
+---
+
 ## 2026-12-24 — `v2.1` 高保真多格式导出与排版体验深化（保持轻小说精简模式）
 
 - **专项计划外置**：编写 [docs/V21-V22-PLAN.md](V21-V22-PLAN.md)，明确保持原 `WOC-Studio-Ri` 轻小说精简模式、跨页同 IP 联动与买断上线保持占位。

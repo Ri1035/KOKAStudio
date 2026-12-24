@@ -35,6 +35,10 @@ use studio_core::ip_workspace::{
     authorize_ip_workspace_dirs, load_saved_ip_workspace, normalize_workspace_display_path,
     open_or_init_ip_workspace, save_saved_ip_workspace,
 };
+use studio_core::maintenance::{
+    clean_orphan_assets, create_studio_backup, list_studio_backups, restore_studio_backup,
+    run_health_audit, DEFAULT_BACKUPS_SUBDIR,
+};
 use studio_license::{
     activate_license_in_dir, activate_online_in_dir, deactivate_license_in_dir,
     default_dev_license_status, get_or_create_machine_id_hash, load_license_status_from_dir,
@@ -42,9 +46,11 @@ use studio_license::{
 };
 use studio_protocol::{
     AgentBridgeCommand, AgentGatewayContextPatch, AgentGatewayInfo, AiSettings,
-    BundledExamplesInfo, ChatMessage, DocFileContent, DocGitCommitEntry, DocGitStatus,
-    DocRootEntry, DocSaveAssetResult, DocSaveResult, DocTreeNode, DocTypstCompileResult,
-    ExportResult, ImportedMarkdownFile, InstalledExampleResult, IpWorkspaceBundle, LicenseStatus,
+    BackupCreateRequest, BackupEntryInfo, BackupRestoreRequest, BackupRestoreResult,
+    BundledExamplesInfo, ChatMessage, CleanOrphansRequest, CleanOrphansResult, DocFileContent,
+    DocGitCommitEntry, DocGitStatus, DocRootEntry, DocSaveAssetResult, DocSaveResult, DocTreeNode,
+    DocTypstCompileResult, ExportResult, HealthAuditReport, HealthAuditRequest,
+    ImportedMarkdownFile, InstalledExampleResult, IpWorkspaceBundle, LicenseStatus,
     NovelEntitySummary, NovelSearchHit, PickedEngineTableFile, RecentProjectEntry, SaveAssetResult,
     SnapshotEntry, StudioShellSettings, StudioStoragePathsInfo, WorkspaceId,
 };
@@ -513,6 +519,129 @@ fn core_open_bundled_examples_dir(app: AppHandle) -> Result<String, String> {
         .ok_or_else(|| "未找到随软件分发的 examples/ 示例目录".to_string())?;
     open_directory_in_explorer(&bundled_root, None)?;
     Ok(normalize_workspace_display_path(&bundled_root))
+}
+
+fn resolve_effective_backup_dir(app: &AppHandle, override_dir: Option<&str>) -> PathBuf {
+    if let Some(custom) = override_dir.map(str::trim).filter(|s| !s.is_empty()) {
+        return PathBuf::from(custom);
+    }
+    let settings = app_config_dir_path(app)
+        .map(|dir| load_studio_settings_from_dir(&dir))
+        .unwrap_or_default();
+    if let Some(saved) = settings
+        .backup_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return PathBuf::from(saved);
+    }
+    let storage = resolve_studio_storage_paths(app, &settings);
+    PathBuf::from(storage.storage_root_dir).join(DEFAULT_BACKUPS_SUBDIR)
+}
+
+#[tauri::command]
+fn core_run_health_audit(
+    app: AppHandle,
+    gateway: State<'_, StudioAgentGateway>,
+    request: Option<HealthAuditRequest>,
+) -> Result<HealthAuditReport, String> {
+    let settings = app_config_dir_path(&app)
+        .map(|dir| load_studio_settings_from_dir(&dir))
+        .unwrap_or_default();
+    let storage = resolve_studio_storage_paths(&app, &settings);
+    let gw = gateway.info();
+    let raw = request.unwrap_or_default();
+
+    let pick_dir = |explicit: Option<String>, active: Option<String>, default_path: String| {
+        let chosen = explicit
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| active.filter(|s| !s.trim().is_empty()))
+            .unwrap_or(default_path);
+        if chosen.trim().is_empty() {
+            None
+        } else {
+            Some(chosen)
+        }
+    };
+
+    let effective = HealthAuditRequest {
+        game_dir: pick_dir(raw.game_dir, gw.game_dir, storage.game_dir),
+        doc_dir: pick_dir(raw.doc_dir, gw.doc_dir, storage.doc_dir),
+        novel_dir: pick_dir(raw.novel_dir, gw.novel_dir, storage.novel_dir),
+    };
+    run_health_audit(&effective)
+}
+
+#[tauri::command]
+fn core_clean_orphan_assets(request: CleanOrphansRequest) -> Result<CleanOrphansResult, String> {
+    clean_orphan_assets(&request)
+}
+
+#[tauri::command]
+fn core_create_studio_backup(
+    app: AppHandle,
+    request: BackupCreateRequest,
+) -> Result<BackupEntryInfo, String> {
+    let backup_dir = resolve_effective_backup_dir(
+        &app,
+        if request.backup_dir.trim().is_empty() {
+            None
+        } else {
+            Some(request.backup_dir.as_str())
+        },
+    );
+    let effective = BackupCreateRequest {
+        workspace: request.workspace,
+        source_dir: request.source_dir,
+        backup_dir: normalize_workspace_display_path(&backup_dir),
+        label: request.label,
+    };
+    let info = create_studio_backup(&effective)?;
+    if let Ok(cfg_dir) = app_config_dir_path(&app) {
+        let mut settings = load_studio_settings_from_dir(&cfg_dir);
+        settings.last_backup_at_ms = Some(info.created_at_ms);
+        let _ = save_studio_settings_to_dir(&cfg_dir, &settings);
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+fn core_list_studio_backups(
+    app: AppHandle,
+    backup_dir: Option<String>,
+) -> Result<Vec<BackupEntryInfo>, String> {
+    let dir = resolve_effective_backup_dir(&app, backup_dir.as_deref());
+    list_studio_backups(&dir)
+}
+
+#[tauri::command]
+fn core_restore_studio_backup(
+    app: AppHandle,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    request: BackupRestoreRequest,
+) -> Result<BackupRestoreResult, String> {
+    let default_safety = resolve_effective_backup_dir(&app, request.safety_backup_dir.as_deref());
+    let effective = BackupRestoreRequest {
+        backup_file: request.backup_file,
+        target_dir: request.target_dir,
+        safety_backup_dir: Some(normalize_workspace_display_path(&default_safety)),
+    };
+    let res = restore_studio_backup(&effective)?;
+    let target_path = PathBuf::from(&res.target_dir);
+    if target_path.is_dir() {
+        auth.authorize(&target_path);
+        let _ = allow_project_scope(&app, &target_path);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+fn core_open_backup_dir(app: AppHandle, backup_dir: Option<String>) -> Result<String, String> {
+    let dir = resolve_effective_backup_dir(&app, backup_dir.as_deref());
+    fs::create_dir_all(&dir).map_err(|e| format!("创建本地备份目录失败: {e}"))?;
+    open_directory_in_explorer(&dir, None)?;
+    Ok(normalize_workspace_display_path(&dir))
 }
 
 #[tauri::command]
@@ -1726,6 +1855,12 @@ pub fn run() {
             core_get_bundled_examples_info,
             core_install_bundled_example,
             core_open_bundled_examples_dir,
+            core_run_health_audit,
+            core_clean_orphan_assets,
+            core_create_studio_backup,
+            core_list_studio_backups,
+            core_restore_studio_backup,
+            core_open_backup_dir,
             core_get_close_to_tray,
             core_set_close_to_tray,
             core_open_in_explorer,

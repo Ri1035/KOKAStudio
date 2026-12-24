@@ -28,6 +28,9 @@ export interface PersistedShellSettings {
   gameStorageDir?: string;
   docStorageDir?: string;
   novelStorageDir?: string;
+  backupDir?: string;
+  backupReminderDays: number;
+  lastBackupAtMs?: number;
 }
 
 export interface StudioStoragePathsInfo {
@@ -46,7 +49,8 @@ const DEFAULT_PERSISTED_SETTINGS: PersistedShellSettings = {
   defaultWorkspace: 'game',
   themeId: DEFAULT_THEME_ID,
   customThemesJson: '[]',
-  closeToTray: true
+  closeToTray: true,
+  backupReminderDays: 7
 };
 
 function cleanOptionalDir(val: unknown): string | undefined {
@@ -90,7 +94,16 @@ function loadLocalShellSettings(): PersistedShellSettings {
       storageRootDir: cleanOptionalDir(parsed.storageRootDir),
       gameStorageDir: cleanOptionalDir(parsed.gameStorageDir),
       docStorageDir: cleanOptionalDir(parsed.docStorageDir),
-      novelStorageDir: cleanOptionalDir(parsed.novelStorageDir)
+      novelStorageDir: cleanOptionalDir(parsed.novelStorageDir),
+      backupDir: cleanOptionalDir(parsed.backupDir),
+      backupReminderDays:
+        typeof parsed.backupReminderDays === 'number' && Number.isFinite(parsed.backupReminderDays)
+          ? Math.max(0, Math.min(365, Math.round(parsed.backupReminderDays)))
+          : 7,
+      lastBackupAtMs:
+        typeof parsed.lastBackupAtMs === 'number' && parsed.lastBackupAtMs > 0
+          ? parsed.lastBackupAtMs
+          : undefined
     };
   } catch {
     return { ...DEFAULT_PERSISTED_SETTINGS };
@@ -120,6 +133,7 @@ export type StudioSettingsSection =
   | 'themes'
   | 'ai'
   | 'storage'
+  | 'maintenance'
   | 'tray_license';
 
 interface StudioShellState {
@@ -138,6 +152,9 @@ interface StudioShellState {
   gameStorageDir?: string;
   docStorageDir?: string;
   novelStorageDir?: string;
+  backupDir?: string;
+  backupReminderDays: number;
+  lastBackupAtMs?: number;
   storagePaths: StudioStoragePathsInfo;
   switcherOpen: boolean;
   studioSettingsOpen: boolean;
@@ -153,8 +170,13 @@ interface StudioShellState {
   setDefaultWorkspace: (id: WorkspaceId) => void;
   setThemeId: (themeId: string) => void;
   toggleLightDarkMode: () => void;
+  upsertCustomTheme: (theme: KokaThemeDefinition) => { ok: true; theme: KokaThemeDefinition } | { ok: false; error: string };
   importCustomThemeJson: (jsonText: string) => { ok: true; theme: KokaThemeDefinition } | { ok: false; error: string };
   removeCustomTheme: (themeId: string) => void;
+  setBackupDir: (dirPath?: string) => Promise<void>;
+  pickAndSetBackupDir: () => Promise<string | null>;
+  setBackupReminderDays: (days: number) => void;
+  markBackupCompleted: (timestampMs: number) => void;
   setCloseToTray: (enabled: boolean) => void;
   setSwitcherOpen: (open: boolean) => void;
   openStudioSettings: (section?: StudioSettingsSection) => void;
@@ -171,7 +193,10 @@ function buildPersistedFromState(state: StudioShellState): PersistedShellSetting
     storageRootDir: state.storageRootDir,
     gameStorageDir: state.gameStorageDir,
     docStorageDir: state.docStorageDir,
-    novelStorageDir: state.novelStorageDir
+    novelStorageDir: state.novelStorageDir,
+    backupDir: state.backupDir,
+    backupReminderDays: state.backupReminderDays,
+    lastBackupAtMs: state.lastBackupAtMs
   };
 }
 
@@ -199,6 +224,9 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
   gameStorageDir: initialLocal.gameStorageDir,
   docStorageDir: initialLocal.docStorageDir,
   novelStorageDir: initialLocal.novelStorageDir,
+  backupDir: initialLocal.backupDir,
+  backupReminderDays: initialLocal.backupReminderDays,
+  lastBackupAtMs: initialLocal.lastBackupAtMs,
   storagePaths: buildFallbackStoragePaths(initialLocal),
   switcherOpen: false,
   studioSettingsOpen: false,
@@ -232,6 +260,15 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
         const gameStorageDir = cleanOptionalDir(remote.gameStorageDir);
         const docStorageDir = cleanOptionalDir(remote.docStorageDir);
         const novelStorageDir = cleanOptionalDir(remote.novelStorageDir);
+        const backupDir = cleanOptionalDir(remote.backupDir);
+        const backupReminderDays =
+          typeof remote.backupReminderDays === 'number' && Number.isFinite(remote.backupReminderDays)
+            ? Math.max(0, Math.min(365, Math.round(remote.backupReminderDays)))
+            : get().backupReminderDays;
+        const lastBackupAtMs =
+          typeof remote.lastBackupAtMs === 'number' && remote.lastBackupAtMs > 0
+            ? remote.lastBackupAtMs
+            : get().lastBackupAtMs;
 
         const nextPersisted: PersistedShellSettings = {
           defaultWorkspace: defWs,
@@ -241,7 +278,10 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
           storageRootDir,
           gameStorageDir,
           docStorageDir,
-          novelStorageDir
+          novelStorageDir,
+          backupDir,
+          backupReminderDays,
+          lastBackupAtMs
         };
 
         applyThemeToDocument(resolved);
@@ -276,6 +316,9 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
             gameStorageDir,
             docStorageDir,
             novelStorageDir,
+            backupDir,
+            backupReminderDays,
+            lastBackupAtMs,
             storagePaths: remotePaths
           };
         });
@@ -390,17 +433,8 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
     get().setThemeId(nextId);
   },
 
-  importCustomThemeJson: (jsonText) => {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonText);
-    } catch (err) {
-      return {
-        ok: false,
-        error: `JSON 语法解析失败：${err instanceof Error ? err.message : String(err)}`
-      };
-    }
-    const check = validateThemeDefinition(parsed);
+  upsertCustomTheme: (theme) => {
+    const check = validateThemeDefinition(theme);
     if (!check.ok) {
       return check;
     }
@@ -416,6 +450,48 @@ export const useStudioStore = create<StudioShellState>((set, get) => ({
     });
     void persistToDesktopIfAvailable(buildPersistedFromState(get()));
     return { ok: true, theme: check.theme };
+  },
+
+  importCustomThemeJson: (jsonText) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch (err) {
+      return {
+        ok: false,
+        error: `JSON 语法解析失败：${err instanceof Error ? err.message : String(err)}`
+      };
+    }
+    return get().upsertCustomTheme(parsed as KokaThemeDefinition);
+  },
+
+  setBackupDir: async (dirPath) => {
+    set({ backupDir: cleanOptionalDir(dirPath) });
+    await persistToDesktopIfAvailable(buildPersistedFromState(get()));
+  },
+
+  pickAndSetBackupDir: async () => {
+    if (!isTauri()) return null;
+    const defaultDir = get().backupDir || get().storagePaths.storageRootDir;
+    const picked = await invoke<string | null>('core_pick_storage_dir', {
+      title: '选择 KOKAStudio 本地增量备份目录',
+      defaultDir
+    });
+    if (!picked) return null;
+    await get().setBackupDir(picked);
+    return picked;
+  },
+
+  setBackupReminderDays: (days) => {
+    const safeDays = Number.isFinite(days) ? Math.max(0, Math.min(365, Math.round(days))) : 7;
+    set({ backupReminderDays: safeDays });
+    void persistToDesktopIfAvailable(buildPersistedFromState(get()));
+  },
+
+  markBackupCompleted: (timestampMs) => {
+    if (!Number.isFinite(timestampMs) || timestampMs <= 0) return;
+    set({ lastBackupAtMs: timestampMs });
+    void persistToDesktopIfAvailable(buildPersistedFromState(get()));
   },
 
   removeCustomTheme: (themeId) => {

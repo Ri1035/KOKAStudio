@@ -69,6 +69,8 @@ import {
   type StorageTargetId,
   type StudioSettingsSection
 } from './studioStore';
+import { ThemeWorkshopPanel } from './ThemeWorkshopPanel';
+import { MaintenancePanel } from './MaintenancePanel';
 import {
   getNovelEntityKindLabel,
   isDemoIpBundle,
@@ -102,6 +104,7 @@ export const StudioSettingsModal: React.FC = () => {
   const switchWorkspace = useStudioStore(s => s.switchWorkspace);
   const setDefaultWorkspace = useStudioStore(s => s.setDefaultWorkspace);
   const setThemeId = useStudioStore(s => s.setThemeId);
+  const upsertCustomTheme = useStudioStore(s => s.upsertCustomTheme);
   const importCustomThemeJson = useStudioStore(s => s.importCustomThemeJson);
   const removeCustomTheme = useStudioStore(s => s.removeCustomTheme);
   const setCloseToTray = useStudioStore(s => s.setCloseToTray);
@@ -504,6 +507,7 @@ export const StudioSettingsModal: React.FC = () => {
     { id: 'themes', label: '外观与换肤', icon: <Palette className="w-3.5 h-3.5" /> },
     { id: 'ai', label: '统一 AI 与 Agent', icon: <Bot className="w-3.5 h-3.5" /> },
     { id: 'storage', label: '存储与崩溃保护', icon: <HardDrive className="w-3.5 h-3.5" /> },
+    { id: 'maintenance', label: '巡检与备份', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
     { id: 'tray_license', label: '托盘、授权与关于', icon: <KeyRound className="w-3.5 h-3.5" /> }
   ];
 
@@ -1148,6 +1152,13 @@ export const StudioSettingsModal: React.FC = () => {
                     })}
                   </div>
                 </div>
+
+                {/* 可视化 UI 主题工坊 */}
+                <ThemeWorkshopPanel
+                  currentTheme={currentTheme}
+                  onSaveTheme={upsertCustomTheme}
+                  onFeedback={showFeedback}
+                />
 
                 {/* 自定义主题替换 / 导入接口 */}
                 <div
@@ -1950,6 +1961,10 @@ export const StudioSettingsModal: React.FC = () => {
                 </div>
               );
             })()}
+
+            {section === 'maintenance' && (
+              <MaintenancePanel onFeedback={showFeedback} />
+            )}
 
             {section === 'tray_license' && (
               <div className="space-y-4">

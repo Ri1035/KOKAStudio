@@ -2,6 +2,32 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.2 (2026-12-24)
+
+### 本地数据健康巡检、增量压缩 ZIP 备份安全回滚与可视化 UI 主题工坊
+- **Rust 统一本地数据健康巡检与孤立附件安全回收（`crates/studio-core/src/maintenance.rs`）**：
+  - 统一扫描三大工作台本地项目目录（同时兼容单项目目录与默认存储根目录多项目自动探测）：
+    - **游戏构建**：检出损坏 `project.json`、跨画布失效传送门（目标画布/节点不存在）、缺失本地图片块、失效外部 JSON/CSV 数据表绑定及 `assets/` 中未引用孤立附件；
+    - **文档批注**：检出 Markdown / Typst 中失效的本地相对路径图片及 `assets/` 中未引用孤立附件；
+    - **小说创作**：检出正文 `[[双链]]` 断链、Frontmatter 与正文缺失附件/底图及 `附件/` 目录中未引用孤立附件。
+  - **绝对安全回收**：勾选孤立附件后统一移入对应工作台 `.koka_trash_audit/<时间戳>/` 保留相对结构（强校验路径防越界且仅允许回收附件目录文件，绝不硬删除任何文稿或配置）。
+- **本地增量压缩 ZIP 备份与一键安全回滚**：
+  - 支持自选备份目录、定期备份提醒周期（关闭 / 1 / 3 / 7 / 14 / 30 天）与到期温和提示；
+  - 创建 Deflate 压缩 ZIP 归档并写入 `koka-backup-manifest.json`（含每文件 SHA-256 校验值及相对上次同工作台备份的新增/修改/删除/未变增量统计）；
+  - 安全回滚内置三重防护：**防 Zip Slip 路径越界预检 → 每文件 SHA-256 完整性核验 → 回滚前强制生成 `pre-restore-safety-*.zip` 保护快照**，并通过原子写盘恢复。
+  - 注册 `core_run_health_audit`、`core_clean_orphan_assets`、`core_create_studio_backup`、`core_list_studio_backups`、`core_restore_studio_backup` 与 `core_open_backup_dir` 6 项 Tauri 底座命令，主设置左侧栏新增独立 **「巡检与备份」** 页签（[MaintenancePanel.tsx](src/shared/shell/MaintenancePanel.tsx)）。
+- **可视化 UI 主题工坊（所见即所得免手写 JSON）**：
+  - 新建 [themeWorkshop.ts](src/shared/theme/themeWorkshop.ts) 与 [ThemeWorkshopPanel.tsx](src/shared/shell/ThemeWorkshopPanel.tsx)，嵌入主设置 **「外观与换肤」** 页签；
+  - 支持从当前主题一键起稿、4 套精选调色盘灵感（翡翠森境 / 琥珀暮光 / 玫瑰石英 / 午夜紫霓）、5 个核心色原生拾色器智能派生 13 项完整 `--koka-*` 令牌、高级 8 项派生令牌精细微调、**WCAG 2.1 可读性对比度实时自检（AAA/AA 等级）**、三合一微缩预览、全局实时全窗试看、一键保存应用与桌面端原生导出 `.json` 主题包。
+- **范围边界坚守**：小说创作工作台保持轻小说精简模式（`LIGHT_NOVEL_MODE = true`）；跨工作台同 IP 联动与商业化买断激活上线保持底层占位。
+- **性能优先正式桌面安装包构建与本机更新安装（`opt-level = 3`）**：
+  - Windows NSIS 简体中文安装包：**`11.22 MiB`**（`11,767,087` 字节，`release/KOKAStudio_v2.2_x64-setup.exe`）；独立主程序：**`30.17 MiB`**（`31,639,040` 字节，`release/KOKAStudio_v2.2.exe`）；已清理旧版 `release/KOKAStudio_v2.0*` 归档并保留独立软件 `节点地图-KOKA 3.0.0`。
+
+### 测试与验证
+- 前端 Vitest 提升至 **139 文件 / 1,030 项单测全绿**（新增 [themeWorkshopAndMaintenance.test.ts](tests/v22/themeWorkshopAndMaintenance.test.ts) 6 项单测）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust 桌面端 `cargo test --workspace` 提升至 **140 / 140 项单测全绿**（新增三工作台巡检/安全回收、增量备份差异/保护快照回滚、Zip Slip 阻断等 4 项核心集成与协议单测），激活后端 `server/license-server` **5 / 5 项集成测试全绿**，`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `npm run verify:clean` 合规校验通过（`v2.2`）；三大只读源仓库均保持 **0 改动**；本机静默安装与桌面端进程实机启动核验主窗口 `KOKAStudio v2.2`、`examples/` 87 文件与双本机网关实时 `200 OK`。
+
 ## v2.1 (2026-12-24)
 
 ### 高保真多格式导出与排版体验深化（保持轻小说精简模式）

@@ -353,6 +353,9 @@ mod tests {
             game_storage_dir: None,
             doc_storage_dir: Some("E:\\DocNotes".to_string()),
             novel_storage_dir: None,
+            backup_dir: Some("D:\\KokaBackups".to_string()),
+            backup_reminder_days: 14,
+            last_backup_at_ms: Some(1_700_000_000_000),
         };
         save_studio_settings_to_dir(&cfg, &custom_shell).unwrap();
         assert_eq!(load_studio_settings_from_dir(&cfg), custom_shell);
