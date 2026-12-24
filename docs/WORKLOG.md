@@ -4,6 +4,33 @@
 
 ---
 
+## 2026-12-24 — `v2.3` 文档批注原型深度还原、全实例示例重构与方案 3 纯离线零依赖桌面交付
+
+- **专项计划与范围确认**：
+  - 编写 [docs/V23-PLAN.md](V23-PLAN.md)，按用户明确指示落实：**方案 3 纯离线零依赖分发**（不内置 Typst 二进制，保留本机可选 Typst CLI 调用并放行桌面端 CSP `frame-src/object-src blob:`）、**文档批注对标只读源 `KOKA-MKEditor` 深度还原**、**全实例交互示例重构**；小说工作台继续保持轻小说精简模式，跨页同 IP 联动与商业化买断上线保持底层占位。
+- **核心落地内容**：
+  - **文档批注双向跳转与富文本编辑深度还原**：
+    - `src/workspaces/doc/core/notes.ts` 新增 `findQuoteRangeInEditor()`（跳过 `blockquote` 精准定位正文同词第 `N` 处原文）；
+    - `src/workspaces/doc/doc.css` 补齐 `.koka-doc-tiptap .koka-tiptap` 全套 Markdown 原位排版与五色批注块（`data-note-kind`）样式及强化 `.is-jump-highlight` 脉冲高亮；
+    - `src/workspaces/doc/components/DocNotesPanel.tsx` 修复点击整张卡片与顶部定位徽标即触发 `onSelectNote` + `onJumpToQuote`（无原文批注亦必跳），激活项所在分组折叠时自动展开并滚动定位；
+    - `src/workspaces/doc/components/DocRichEditor.tsx` 补齐撤销/重做、自定义行列数插表面板（2–12 行 × 2–8 列）、批注块五色标注、光标批注上下文操作条与原位紧凑新建批注弹层（彻底消除硬编码占位符）；
+    - `src/workspaces/doc/DocWorkspace.tsx` 升级 `handleJumpToQuote()` 为三态全场景定位，放通编辑态 SVG 贝塞尔连线与滚动实时重绘，并新增 `Alt + ↑ / ↓` 批注巡航快捷键。
+  - **全实例示例重构**：
+    - `scripts/generate-examples.mjs`（刷新 `examples/` 共 87 文件）与 `src/workspaces/doc/adapters/docAdapter.ts` 均将首篇文档升级为「讲解 + 活体实例」配套版本，单篇覆盖 `❓`/`⁉️`/`💬`/`[!TIP]`/`🖍️` 五色实例、多轮回复 `✅` 采纳、同词多次锚定、一键替换原文与无原文独立批注，并修复两处 `.typ` 示例中的数学公式为标准 Typst 语法。
+  - **方案 3 纯离线零依赖分发**：
+    - `src-tauri/tauri.conf.json` 启用 `webviewInstallMode: { "type": "offlineInstaller", "silent": true }` 并补充 PDF 预览 CSP 规则；新增 `src-tauri/tauri.lite.conf.json` 与 `tauri:build:lite` 作为轻量联网引导可选项。
+- **全量测试、正式打包与本机实机验收**：
+  - `npm test`：**140 files / 1,034 tests passed**（新增 `tests/v23/docInteractionsAndExamples.test.ts` 4 项）；`tsc --noEmit` & `npm run build`：0 errors。
+  - 桌面端 `cargo test --workspace`：**140 tests passed**；激活后端 `server/license-server` `cargo test`：**5 tests passed**；`cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**。
+  - `npm run verify:clean`：`v2.3` 合规校验通过；三大只读源仓库均保持 `CLEAN`（0 改动）。
+  - `npm run tauri:build`（`opt-level = 3` 性能优先 + 方案 3 纯离线零依赖正式构建）：
+    - NSIS 简体中文纯离线安装包：`310,857,121` 字节（**`296.46 MiB`**，`release/KOKAStudio_v2.3_x64-setup.exe`，内嵌微软完整离线 WebView2 安装器与 87 个示例文件）
+    - 独立主程序：`31,641,088` 字节（**`30.18 MiB`**，`release/KOKAStudio_v2.3.exe`）
+    - 已清理 `release/KOKAStudio_v2.2*` 旧归档，保留本机独立旧软件 `节点地图-KOKA 3.0.0`。
+  - 本机静默安装 `KOKAStudio_v2.3_x64-setup.exe /S`（耗时 `21.83s`，自动跳过已有 WebView2）并直接启动 `C:\Users\29969\AppData\Local\KOKAStudio\koka-studio.exe` 实机核验：`DisplayVersion: 2.3.0`、安装目录无冗余 `typst.exe`、`examples/` 87 文件与全部五类批注实例完整落盘、原生窗口 `KOKAStudio v2.3` 及双本机网关实时返回 `200 OK`。
+
+---
+
 ## 2026-12-24 — `v2.2` 本地健康巡检、增量 ZIP 备份安全回滚、可视化 UI 主题工坊与桌面正式交付
 
 - **范围与架构落地**：

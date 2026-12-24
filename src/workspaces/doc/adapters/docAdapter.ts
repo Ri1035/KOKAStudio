@@ -103,39 +103,110 @@ interface DemoGitCommitRecord {
 
 const DEFAULT_DEMO_DOCS: Record<string, string> = {
   '00-使用指南.md': `---
-title: 文档批注工作台使用指南
+title: 文档批注全功能使用指南（讲解 + 活体实例）
 author: KOKAStudio
+version: v2.3
 ---
 
-# 文档批注工作台 · 快速使用指南
+# 文档批注工作台 · 全功能使用指南与活体示例
 
-欢迎使用 **KOKAStudio 文档批注工作台**。你现在正处于内置示范文档库中，可以随意划词批注、回复、切换编辑态或重置还原，不会影响你的本地硬盘文件（桌面端点击顶栏「指南 → 载入全功能示例」可一键打开随安装包分发的完整本地示例目录 \`examples/文档批注-全功能示例/\`）。
+欢迎使用 **KOKAStudio 文档批注工作台**！本指南既是操作说明，也是**每一个功能都带真实可点实例**的演练场——现在就可以直接点击右侧任意批注卡片（或按 \`Alt + ↑ / ↓\`）体验双向跳转、脉冲高亮与 SVG 贝塞尔连线（桌面端点击顶栏「指南 → 载入全功能示例」可一键克隆随安装包分发的完整本地示例目录 \`examples/文档批注-全功能示例/\`）。
 
 ![文档批注四栏协同全流程](assets/doc-workflow.svg)
 
-## 一、核心操作 3 分钟上手
+> 注：这是一条**普通无标记引用块**。阅读态与编辑态都会留在正文中展示，不会被抽离成右侧批注。
 
-1. **划词新建批注**：在「批注阅读」态中拖动选中正文任意一句话，松手弹出浮条即可添加 \`❓ 问题\` / \`⁉️ 分歧\` / \`💬 回复\` / \`💡 提示\`。
-2. **丝滑切换阅读与富文本**：按 \`Ctrl+E\` 在「批注阅读 ↔ 富文本编辑」之间切换并保持当前阅读位置；富文本态支持粘贴截图、拖图落盘 \`assets/\`、粘贴 Excel/WPS 制表符自动建表，以及右键插批注。
-3. **三态连线与分块协作**：右侧栏顶部支持在「连线：当前 → 全部 → 关闭」间切换，并可按二级标题、一级标题或平铺方式分组折叠查看批注，支持一键回复并替换正文原文（\`⇄\`）。
-4. **自由拖拽侧栏与崩溃保护**：左侧文档列表、大纲栏、右侧批注栏均支持拖拽分割线调整宽度（双击复位），并内置 2 秒防抖自动保存与 600ms 崩溃恢复草稿保护。
+## 一、五种批注类型活体演示（问题 / 分歧 / 回答 / 提示 / 批注）
 
-![本地优先架构与崩溃保护](assets/studio-arch.svg)
+在「批注阅读」态拖选任意文字弹出划词浮条；按 \`Ctrl + E\` 进入「富文本编辑」态，支持工具条弹窗插批注、右键插批注、原位五色批注块渲染及编辑态实时 SVG 连线。下面五条演示全部五种批注，请直接点右侧卡片跳转体验：
+
+1. **❓ 问题（红色）**：向作者提问或标记待核实信息——例如，请确认离线模式下的本地文件读写是否存在外部依赖。
+2. **⁉️ 分歧（蓝色）**：标记有争议、待评审拍板的要点——例如，外部工具同时修改同一文件时究竟自动覆写还是横幅提示。
+3. **💬 回答 / 结论（灰色）**：记录已定稿结论或追加讨论回复——例如，所有文稿均采用纯文本 Markdown / Typst 落盘。
+4. **✦ 提示（金黄色 \`[!TIP]\`）**：记录写作提示、导出技巧与协作约定——例如，顶栏导出支持浅色、暗黑与印刷纸张三种离线 HTML 皮肤。
+5. **🖍️ 兼容批注（紫色）**：向下兼容旧版 \`🖍️\` 标记，同样支持定位跳转、连线与编辑。
+
+> ❓ 问题实例：请确认当前文档批注工作台在完全断网离线环境下能否完整使用编辑、批注与导出功能？
+>
+> 原文：请确认离线模式下的本地文件读写是否存在外部依赖
+>
+> 💬 研发说明：可以 100% 离线使用，核心编辑、批注、公式、HTML 导出均零外部运行依赖。
+>
+> 💬 ✅ 已确认并采纳，断网零依赖运行无任何限制。
+
+> ⁉️ 分歧实例：关于外部修改冲突处理存在两种方案——静默覆写风险过高，建议保留顶部非阻塞横幅让用户二选一！
+>
+> 原文：外部工具同时修改同一文件时究竟自动覆写还是横幅提示
+
+> 💬 结论实例：已拍板采用开放纯文本作为唯一真源，批注以标准引用块随正文纳入 Git，绝不锁文件。
+>
+> 原文：所有文稿均采用纯文本 Markdown / Typst 落盘
 
 > [!TIP]
-> 选中上面任意文字即可体验划词批注，或点击左侧列表中的「01-批注审稿示范.md」查看完整的多轮协作线程与数学公式示例。
+> 提示实例：右侧批注栏顶部可循环切换 **连线：当前 → 全部 → 关闭**、切换 **按二级分块 / 按一级分块 / 全部平铺**、一键 **复制清单**，也可以点击 **「无原文」** 单独查看总评型批注。
 >
-> 原文：划词新建批注
+> 原文：顶栏导出支持浅色、暗黑与印刷纸张三种离线 HTML 皮肤
 
-## 二、常用快捷键
+> 🖍️ 兼容批注实例：这是一条带原文锚点的 🖍️ 批注示例，点击右侧卡片或正文紫色高亮可双向平滑跳转。
+>
+> 原文：向下兼容旧版
+
+## 二、同词多处锚定、一键替换原文与无原文批注
+
+下面两段都包含「本地优先协作引擎」，两条批注分别精准锚定第 1 处与第 2 处，点击右侧卡片可验证绝不串位：
+
+第 1 处提到「本地优先协作引擎」用于说明原生磁盘原子落盘与毫秒监听。
+
+第 2 处提到「本地优先协作引擎」用于说明编辑态与阅读态共享同一缓冲区。
+
+> ❓ 同词第 1 处实例：精准指向第 1 处「本地优先协作引擎」。
+>
+> 原文：本地优先协作引擎
+
+> ⁉️ 同词第 2 处实例：精准指向第 2 处「本地优先协作引擎」，绝不会串到第 1 处！
+>
+> 原文：本地优先协作引擎
+
+下面这句话用来体验 **一键「回复并替换原文（⇄）」**（点击右侧卡片下方回复里的「替换原文」即可把「待润色表述」一步定稿）：
+
+借助一键替换原文，审稿人可以把「待润色表述」直接替换为定稿条款并自动标为已采纳。
+
+> ❓ 一键替换演练：建议将「待润色表述」替换为「可追溯的正式定稿条款」，点下方「替换原文」立即体验！
+>
+> 原文：待润色表述
+>
+> 💬 可追溯的正式定稿条款
+
+> ❓ 无原文独立批注实例：这条批注不带「原文：」行，会自动锚定到前一段落底部；点击右侧栏「无原文」按钮即可快速筛出它。
+
+## 三、任务清单、公式、代码隔离与常用快捷键
+
+- [x] 点击右侧任意批注卡片（或按 \`Alt + ↑ / ↓\`）验证正文自动跳转与脉冲高亮
+- [x] 拖动左侧文档列表、大纲栏与右侧批注栏分割线调宽（双击复位）
+- [ ] 按 \`Ctrl + E\` 切到富文本编辑态，试用撤销/重做、自定义行列插表、右键插批注与编辑态 SVG 连线
+- [ ] 点击左侧 \`03-Typst论文样章.typ\` 查看 Typst 排版示例（本机安装 Typst CLI 后支持一键编译 PDF 与报错行点击直达）
+
+行内公式 $E = mc^2$ 与块级公式：
+
+$$
+B(t) = (1-t)^3 P_0 + 3(1-t)^2 t P_1 + 3(1-t)t^2 P_2 + t^3 P_3
+$$
+
+代码块内的批注标记会被严格隔离，绝不会被误识别为右侧真实批注：
+
+\`\`\`markdown
+> ❓ 代码围栏中的示例不会被抽离成右侧批注
+\`\`\`
 
 | 快捷键 | 功能说明 |
 | --- | --- |
-| \`Ctrl + E\` | 在「批注阅读」与「富文本编辑」间互切 |
-| \`Ctrl + S\` | 立即保存当前文档 |
-| \`Ctrl + F\` | 打开查找与替换浮条 |
+| \`Ctrl + E\` | 在「批注阅读」与「富文本编辑」间互切（继承滚动位置） |
+| \`Alt + ↑ / ↓\` | 在上一条 / 下一条批注之间快速跳转巡航 |
+| \`Ctrl + S\` / \`Ctrl + F\` | 立即保存 / 打开查找与替换浮条 |
 | \`Ctrl + B\` / \`Ctrl + \\\\\` | 收起或展开左侧文档列表 / 右侧批注协作栏 |
 | \`Alt + W\` / \`Ctrl + ,\` | 切换三大工作台 / 打开 KOKAStudio 主设置 |
+
+![本地优先架构与崩溃保护](assets/studio-arch.svg)
 `,
 
   '01-批注审稿示范.md': `---
@@ -256,7 +327,7 @@ $$
 `,
 
   '03-Typst论文样章.typ': `// KOKAStudio Typst 论文排版样章
-// 若本机已安装 typst CLI，点击「编译预览」即可实时生成 PDF 预览。
+// 若本机已安装 typst CLI，在本地目录打开后点击「编译 PDF 预览」即可实时生成高清 PDF。
 
 #set page(
   paper: "a4",
@@ -264,7 +335,7 @@ $$
   numbering: "1 / 1",
 )
 #set text(
-  font: ("Noto Serif CJK SC", "SimSun", "Microsoft YaHei"),
+  font: ("Microsoft YaHei", "SimSun", "Segoe UI"),
   size: 11pt,
   lang: "zh",
 )
@@ -273,7 +344,7 @@ $$
 #align(center)[
   #text(size: 18pt, weight: "bold")[本地优先文档协作与批注锚定方法研究]
   #v(0.6em)
-  #text(size: 10.5pt, fill: luma(90))[KOKA 工程实验室 · 2026]
+  #text(size: 10.5pt, fill: luma(90))[KOKAStudio Typst 论文示例 · v2.3]
 ]
 
 #v(1em)
@@ -284,10 +355,10 @@ $$
 
 = 核心定位模型
 
-设正文第 $i$ 条批注所引用的原文片段为 $q_i$，其在批注序列中的同文本出现序为 $k_i \\in \\mathbb{N}$。系统通过归一空白后的跨节点 DOM 扫描函数：
+设正文第 $i$ 条批注所引用的原文片段为 $q_i$，其在批注序列中的同文本出现序为 $k_i in NN$。系统通过归一空白后的跨节点 DOM 扫描函数：
 
 $
-  \\text{Anchor}(q_i, k_i) = \\text{Range}(\\text{flatten}(D),\\ q_i,\\ k_i)
+  "Anchor"(q_i, k_i) = "Range"("flatten"(D), q_i, k_i)
 $
 
 在阅读态实时计算锚点边界框，并通过三次贝塞尔曲线连接正文与右侧协作卡片。
@@ -329,12 +400,18 @@ function getDemoVault(): Record<string, DemoFileEntry> {
       const parsed = JSON.parse(raw) as Record<string, DemoFileEntry>;
       if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
         memoryDemoVault = parsed;
-        // 从旧版本升级到 v1.9 时一次性补齐内置《00-使用指南.md》，不覆写用户已有修改
+        // 从旧版本升级到 v2.3 时一次性补齐/升级内置《00-使用指南.md》与《03-Typst论文样章.typ》
         const guideKey = '00-使用指南.md';
-        const seedFlagKey = 'kokastudio.doc.demo_guide_seeded.v19';
+        const typstKey = '03-Typst论文样章.typ';
+        const seedFlagKey = 'kokastudio.doc.demo_guide_seeded.v23';
+        let upgraded = false;
+        const existingGuide = memoryDemoVault[guideKey]?.content ?? '';
+        const isLegacySimpleGuide =
+          !existingGuide ||
+          (existingGuide.includes('# 文档批注工作台 · 快速使用指南') && !existingGuide.includes('⁉️ 分歧实例'));
         if (
           DEFAULT_DEMO_DOCS[guideKey] &&
-          !memoryDemoVault[guideKey] &&
+          isLegacySimpleGuide &&
           !localStorage.getItem(seedFlagKey)
         ) {
           memoryDemoVault[guideKey] = {
@@ -342,6 +419,20 @@ function getDemoVault(): Record<string, DemoFileEntry> {
             mtimeMs: Date.now()
           };
           localStorage.setItem(seedFlagKey, '1');
+          upgraded = true;
+        }
+        const existingTypst = memoryDemoVault[typstKey]?.content ?? '';
+        if (
+          DEFAULT_DEMO_DOCS[typstKey] &&
+          (existingTypst.includes('\\mathbb{N}') || existingTypst.includes('\\text{Anchor}'))
+        ) {
+          memoryDemoVault[typstKey] = {
+            content: DEFAULT_DEMO_DOCS[typstKey],
+            mtimeMs: Date.now()
+          };
+          upgraded = true;
+        }
+        if (upgraded) {
           persistDemoVault();
         }
         return memoryDemoVault;
@@ -1026,7 +1117,7 @@ export const docAdapter = {
           installed: !notInstalled,
           error: msg,
           hint: notInstalled
-            ? '未检测到本机 typst 可执行文件，可通过 winget install Typst.Typst 或 cargo install typst-cli 安装。'
+            ? '未检测到本机 typst 可执行文件，可通过 winget install Typst.Typst 或 cargo install --locked typst-cli 按需安装。'
             : undefined
         };
       }
@@ -1034,8 +1125,8 @@ export const docAdapter = {
     return {
       ok: false,
       installed: false,
-      error: '当前处于内置示范库 / 浏览器预览模式，需在桌面端绑定本地目录并安装 typst CLI 后实时编译 PDF。',
-      hint: '桌面端安装命令：winget install Typst.Typst 或 cargo install typst-cli'
+      error: '当前处于内置示范库 / 未绑定本地目录模式，需在桌面端打开本地文档目录并安装本机 Typst CLI 后实时编译 PDF。',
+      hint: '可选安装命令：winget install Typst.Typst 或 cargo install --locked typst-cli'
     };
   }
 };

@@ -4,7 +4,7 @@
     {
       "id": "board-paper-main",
       "name": "纸上港·故事总图",
-      "updatedAt": 1798077920921,
+      "updatedAt": 1798083688818,
       "nodes": [
         {
           "id": "note-guide",
@@ -134,7 +134,7 @@
     {
       "id": "board-paper-rewrite",
       "name": "纸上港·改写工作台",
-      "updatedAt": 1798077919921,
+      "updatedAt": 1798083687818,
       "nodes": [
         {
           "id": "note-rewrite-1",

@@ -4,7 +4,7 @@
   numbering: "1 / 1",
 )
 #set text(
-  font: ("Noto Serif CJK SC", "SimSun", "Microsoft YaHei"),
+  font: ("Microsoft YaHei", "SimSun", "Segoe UI"),
   size: 11pt,
   lang: "zh",
 )
@@ -13,18 +13,18 @@
 #align(center)[
   #text(size: 18pt, weight: "bold")[本地优先文档协作与纯文本批注锚定方法研究]
   #v(0.6em)
-  #text(size: 10.5pt, fill: luma(90))[KOKAStudio Typst 全功能示例 · v2.0]
+  #text(size: 10.5pt, fill: luma(90))[KOKAStudio Typst 学术排版全功能示例 · v2.3]
 ]
 
 #v(1em)
 
 = 摘要
 
-本文示范 KOKAStudio 文档批注工作台对 Typst（`.typ`）源码的原生支持。若本机已安装 `typst` CLI，点击顶栏或编辑器中的实时编译预览即可生成高保真矢量排版页面；无需安装外部数据库即可完成学术论文、技术白皮书与排版书稿的本地版本化创作。
+本文示范 KOKAStudio 文档批注工作台对 `.typ` 源码的原生编辑与诊断支持。本机安装 Typst CLI 后，点击「编译 PDF 预览」即可直接离线生成高保真矢量 PDF；若源码存在语法或函数错误，右侧诊断栏支持点击任意报错行直接高亮选中出错源码。
 
 = 核心锚定模型
 
-设正文第 $i$ 条批注所引用的原文片段为 $q_i$，其在批注序列中的同文本出现次序为 $k_i \in \mathbb{N}$。通过归一空白后的跨节点 DOM 扫描函数：
+设正文第 $i$ 条批注所引用的原文片段为 $q_i$，其在批注序列中的同文本出现次序为 $k_i in NN$。通过归一空白后的跨节点 DOM 扫描函数：
 
 $
   "Anchor"(q_i, k_i) = "Range"("flatten"(D), q_i, k_i)

@@ -537,15 +537,176 @@
 /* ==================== 富文本编辑态排版 (.koka-doc-tiptap) ==================== */
 .ws-doc .koka-doc-tiptap .koka-tiptap {
   font-size: 15px;
-  line-height: 1.8;
+  line-height: 1.82;
   color: var(--koka-text-main);
   min-height: 520px;
+  word-break: break-word;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap > *:first-child {
+  margin-top: 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap h1 {
+  font-size: 1.85em;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  margin: 0.4em 0 0.75em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--koka-border);
+  scroll-margin-top: 24px;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap h2 {
+  font-size: 1.4em;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 1.55em 0 0.6em;
+  padding-bottom: 0.22em;
+  border-bottom: 1px dashed var(--koka-border);
+  scroll-margin-top: 24px;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap h3 {
+  font-size: 1.15em;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 1.3em 0 0.45em;
+  scroll-margin-top: 24px;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap h4 {
+  font-size: 1.02em;
+  font-weight: 600;
+  margin: 1.1em 0 0.4em;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap p {
+  margin: 0.72em 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin: 0.65em 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin: 0.65em 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap li {
+  margin: 0.25em 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap ul[data-type='taskList'] li > label {
+  margin-top: 0.28em;
+  flex-shrink: 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap ul[data-type='taskList'] li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap ul[data-type='taskList'] li > div > p {
+  margin: 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap hr {
+  border: none;
+  border-top: 1px solid var(--koka-border-strong);
+  margin: 1.5em 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap :not(pre) > code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.12em 0.42em;
+  border-radius: 5px;
+  background-color: var(--koka-accent-soft);
+  color: var(--koka-accent-text);
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap pre {
+  margin: 1em 0;
+  padding: 0.9rem 1.05rem;
+  border-radius: 10px;
+  background-color: var(--koka-bg-muted);
+  border: 1px solid var(--koka-border);
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap blockquote {
+  margin: 0.95em 0;
+  padding: 0.65em 1.05em;
+  border-left: 3px solid var(--koka-accent);
+  background-color: var(--koka-accent-soft);
+  border-radius: 0 10px 10px 0;
+  color: var(--koka-text-muted);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap blockquote > p:first-child {
+  margin-top: 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap blockquote > p:last-child {
+  margin-bottom: 0;
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap blockquote[data-note-kind='question'] {
+  border-left-color: #d64545;
+  background-color: rgba(214, 69, 69, 0.1);
+  color: var(--koka-text-main);
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap blockquote[data-note-kind='disagreement'] {
+  border-left-color: #3b82f6;
+  background-color: rgba(59, 130, 246, 0.1);
+  color: var(--koka-text-main);
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap blockquote[data-note-kind='answer'] {
+  border-left-color: #6b7280;
+  background-color: rgba(107, 114, 128, 0.12);
+  color: var(--koka-text-main);
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap blockquote[data-note-kind='tip'] {
+  border-left-color: #c99700;
+  background-color: rgba(201, 151, 0, 0.11);
+  color: var(--koka-text-main);
+}
+
+.ws-doc .koka-doc-tiptap .koka-tiptap blockquote[data-note-kind='annotation'] {
+  border-left-color: #a855f7;
+  background-color: rgba(168, 85, 247, 0.1);
+  color: var(--koka-text-main);
 }
 
 .ws-doc .koka-doc-tiptap .koka-tiptap table {
   border-collapse: collapse;
   width: 100%;
   margin: 0.9em 0;
+  font-size: 13.5px;
 }
 
 .ws-doc .koka-doc-tiptap .koka-tiptap th,
@@ -560,11 +721,23 @@
   font-weight: 700;
 }
 
-/* 大纲/批注定位跳转脉冲高亮（1.2s 柔和淡出） */
+.ws-doc .koka-doc-tiptap .koka-tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--koka-text-faint);
+  pointer-events: none;
+  height: 0;
+}
+
+/* 大纲/批注定位跳转脉冲高亮（1.35s 柔和淡出） */
 @keyframes kokaJumpPulse {
   0% {
-    background-color: var(--koka-accent-soft);
-    box-shadow: 0 0 0 3px var(--koka-accent-soft);
+    background-color: rgba(99, 102, 241, 0.34);
+    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.28);
+  }
+  45% {
+    background-color: rgba(99, 102, 241, 0.22);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
   }
   100% {
     background-color: transparent;
@@ -574,5 +747,5 @@
 
 .ws-doc .is-jump-highlight {
   border-radius: 6px;
-  animation: kokaJumpPulse 1.25s ease-out;
+  animation: kokaJumpPulse 1.35s ease-out;
 }

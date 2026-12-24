@@ -7,7 +7,7 @@
 **游戏节点构建 · Markdown/Typst 批注协作 · 轻小说创作**
 *三合一本地优先创作工作台*
 
-[![Version](https://img.shields.io/badge/Version-v2.2-2563eb?style=for-the-badge)](version.json)
+[![Version](https://img.shields.io/badge/Version-v2.3-2563eb?style=for-the-badge)](version.json)
 [![Tauri](https://img.shields.io/badge/Tauri-v2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)](src-tauri/tauri.conf.json)
 [![Rust](https://img.shields.io/badge/Rust-7%20Crates%20Workspace-EA580C?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
 [![React](https://img.shields.io/badge/React-19%20%2B%20Vite%206-0ea5e9?style=for-the-badge&logo=react&logoColor=white)](package.json)
@@ -19,7 +19,7 @@
 
 ---
 
-> **当前正式版本：`v2.2`**（性能与 UX 绝对优先，`opt-level = 3` 全量优化构建；高保真多格式导出、本地健康巡检与增量 ZIP 备份、可视化 UI 主题工坊、随包 `examples/` 全功能示例目录）
+> **当前正式版本：`v2.3`**（纯离线零依赖全量安装 + 文档批注深度还原与全实例示例 + 性能优先 `opt-level = 3` 构建）
 > **仓库地址**：[`https://github.com/Ri1035/KOKAStudio`](https://github.com/Ri1035/KOKAStudio)
 
 ## ✨ 核心亮点
@@ -31,6 +31,7 @@
 | **双层设置彻底分离** | **第一层「KOKAStudio 主设置（全局）」**统一掌管启动页、可替换主题换肤、统一 AI 配置、默认本地存储目录、托盘与买断授权；**第二层三工作台专属局部设置**各管各的画布/阅读/创作偏好，零混淆零重复。 |
 | **原生可拖拽与可折叠侧栏** | 三大工作台所有侧边栏均支持边缘拖拽调宽、双击分割线复位、宽度持久化与 `Ctrl+B` / `Ctrl+\` 快捷收起展开。 |
 | **可视化主题工坊与数据巡检备份** | 主设置内置可视化 UI 主题工坊（5 核心色智能派生 13 项令牌、WCAG 2.1 对比度自检与三合一实时预览），以及统一本地健康巡检（断链/缺图/孤立附件安全回收）与增量压缩 ZIP 备份/保护快照安全回滚。 |
+| **纯离线零依赖直装分发** | 正式安装包内置微软 WebView2 完整离线安装器（已有 WebView2 秒跳过，纯断网老旧 Win10 自动静默补装），零 Node/Python/VC++ 外部运行库依赖；另提供 `tauri:build:lite` 轻装打包选项（Typst 继续保留外部 CLI 按需调用，不增加体积）。 |
 | **随包全功能示例（`examples/`）** | 安装包自带独立 `examples/` 目录，完整覆盖三工作台全部核心能力与内部联动；在各工作台「指南」中可一键克隆独立可写副本到本地目录随意演练并随时重置。 |
 | **全链路崩溃保护与退出屏障** | 三工作台运行在独立 `WorkspaceErrorBoundary` 隔离罩内，配合自动保存、乐观并发 `mtime` 冲突横幅、文档 600ms 崩溃草稿恢复、游戏快照与统一退出落盘屏障，彻底杜绝丢稿。 |
 
@@ -151,8 +152,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 # 5. 启动 Tauri 桌面端开发模式
 npm run tauri:dev
 
-# 6. 性能优先（opt-level = 3）正式打包 Windows NSIS 安装包（自动打包 examples/ 资源）
+# 6. 性能优先（opt-level = 3）正式打包：构建方案 3 纯离线零依赖 NSIS 安装包
 npm run tauri:build
+
+# （可选）若需要极小体积的联网引导轻装安装包（约 12 MiB）
+npm run tauri:build:lite
 
 # 7. 两段式版本号、无水印、安全与洁净室合规校验
 npm run verify:clean
@@ -179,15 +183,16 @@ cargo build --release
 - **`v1.6` ~ `v1.9`**：全局选字与退出落盘屏障根治、三大工作台原型深度还原、双层设置彻底分离、原生可拖拽侧栏、引导指南与统一存储/崩溃保护。
 - **`v2.0`**：随软件分发 `examples/` 全功能示例包（87 文件）、修复三工作台内部联动、小说全面整合至纯桌面端。
 - **`v2.1`**：高保真多格式导出与排版深化（小说零依赖 EPUB 3.0 / 印刷级 DOCX & PDF 封面目录大纲实时预览、游戏高清矢量 SVG / 2x PNG 长图与分组策划书及外部表逐格差异对比、文档批注三主题离线 HTML 与 Typst 报错行号直达）。
-- **`v2.2`（当前）**：Rust 统一本地数据健康巡检（断链/缺图/缺表/孤立附件安全移入回收区）、本地增量压缩 ZIP 备份与带回滚前保护快照的安全回滚、以及所见即所得可视化 UI 主题工坊（智能派生 13 项色板 + WCAG 2.1 对比度检查 + 三合一实时预览）。
+- **`v2.2`**：Rust 统一本地数据健康巡检（断链/缺图/缺表/孤立附件安全移入回收区）、本地增量压缩 ZIP 备份与带回滚前保护快照的安全回滚、以及所见即所得可视化 UI 主题工坊（智能派生 13 项色板 + WCAG 2.1 对比度检查 + 三合一实时预览）。
+- **`v2.3`（当前）**：文档批注对标原项目深度还原（整卡点击跳转 + 顶部定位徽标 + `Alt+↑/↓` 巡航、富文本编辑态按需 SVG 贝塞尔连线与五色批注块渲染、原位批注弹窗、撤销重做、自定义行列插表、光标批注操作条）、全实例交互示例重构（首屏指南与随包手册均配齐问题/分歧/回答/提示/批注/同词多次/替换/无原文实操实例）与方案 3 纯离线零依赖全量分发（内置微软离线 WebView2 安装器，Typst 保留按需外部 CLI）。
 - **后续预留占位（按需开启）**：
-  - **`v2.3`（跨页同 IP 联动，当前保持占位暂缓）**：待需要时开启 `ipLinkFeatureEnabled`，打通同 IP 项目包跨页只读引用与联合审稿。
+  - **跨页同 IP 联动（当前保持占位暂缓）**：待需要时开启 `ipLinkFeatureEnabled`，打通同 IP 项目包跨页只读引用与联合审稿。
   - **商业化与买断激活上线（当前保持占位暂缓）**：已预置 Ed25519 离线买断底座与独立 Axum 激活服务，当前保持本地全功能开放。
 
 ---
 
 ## 📂 工程文档与图标资产
 
-- **架构与计划**：[总体合并方案](docs/MERGE-MASTER-PLAN.md) · [目录契约](docs/WORKSPACE-LAYOUT.md) · [分阶段路线图](docs/ROADMAP.md) · [v2.1~v2.2 专项计划](docs/V21-V22-PLAN.md) · [更新日志](CHANGELOG.md) · [工程验证日志](docs/WORKLOG.md)
+- **架构与计划**：[总体合并方案](docs/MERGE-MASTER-PLAN.md) · [目录契约](docs/WORKSPACE-LAYOUT.md) · [分阶段路线图](docs/ROADMAP.md) · [v2.3 专项计划](docs/V23-PLAN.md) · [更新日志](CHANGELOG.md) · [工程验证日志](docs/WORKLOG.md)
 - **品牌图标**：主图标 [`koka-studio.svg`](assets/icons/koka-studio.svg) · 游戏构建 [`game-canvas.svg`](assets/icons/game-canvas.svg) · 文档批注 [`mkeditor-doc.svg`](assets/icons/mkeditor-doc.svg) · 小说创作 [`woc-novel.svg`](assets/icons/woc-novel.svg)
 - **开源协议**：本项目原创集成、外壳与重构代码采用 [MIT License](LICENSE)，桌面端与后端均保持 **0 强制 GPL/AGPL 依赖**。

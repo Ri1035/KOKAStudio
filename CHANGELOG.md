@@ -2,6 +2,31 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.3 (2026-12-24)
+
+### 文档批注深度还原、全实例示例重构与方案 3 纯离线零依赖分发
+- **文档批注对标原项目（`KOKA-MKEditor`）深度还原编辑与交互体验**：
+  - **双向跳转与快捷巡航全面补齐**：
+    - 修复 [DocNotesPanel.tsx](src/workspaces/doc/components/DocNotesPanel.tsx) 点击整张批注卡片主体仅选中不跳转的缺陷：点击整张卡片或顶部显式定位徽标（`L行号`）均立即触发 `onSelectNote` + `onJumpToQuote`（无论有无「原文：」行均必跳转），激活批注所在分组被折叠时自动展开并滚入视野；
+    - 升级 [DocWorkspace.tsx](src/workspaces/doc/DocWorkspace.tsx) 中的 `handleJumpToQuote()` 为三态全场景精准定位（批注阅读态按 `quoteOccurrence` 精确定位高亮/前置段落、富文本编辑态新增 `findQuoteRangeInEditor()` 跳过 `blockquote` 定位同词第 N 处并兜底定位对应批注块、Markdown 源码态直达行号选中），并新增 `Alt + ↑ / ↓` 批注巡航快捷键。
+  - **富文本编辑态排版样式、SVG 连线与操作工具条全面对齐**：
+    - 补齐 [doc.css](src/workspaces/doc/doc.css) 中 `.koka-doc-tiptap .koka-tiptap` 全套标题/段落/列表/待办/代码块/普通引用块及五色批注块（`data-note-kind="question|disagreement|answer|tip|annotation"`）原位排版样式，强化 `.is-jump-highlight` 脉冲闪烁定位反馈；
+    - 升级 [DocRichEditor.tsx](src/workspaces/doc/components/DocRichEditor.tsx)：新增撤销/重做按钮、自定义行列数插表面板（2–12 行 × 2–8 列 + 快捷预设）、自动为批注引用块标注五色视觉标记、光标落入批注块时显示原位上下文操作条（定位右侧栏 / 上移 / 下移 / 删除）、彻底移除硬编码占位文本改用原位紧凑新建批注弹层（自动带入所选文字或当前段落作为原文，支持 `Ctrl + Enter` 提交）；
+    - [DocWorkspace.tsx](src/workspaces/doc/DocWorkspace.tsx) 的 `redrawLinesNow()` 完整放通富文本编辑态按需 SVG 贝塞尔连线与滚动实时重绘。
+- **文档批注全功能实操示例重构（每个功能既有说明更有活体可点实例）**：
+  - 重构 [scripts/generate-examples.mjs](scripts/generate-examples.mjs) 中的随包 `examples/文档批注-全功能示例/00-全功能交互手册.md` 及 [docAdapter.ts](src/workspaces/doc/adapters/docAdapter.ts) 内置首屏默认 `00-使用指南.md`，单篇即配齐 `❓ 问题`、`⁉️ 分歧`、`💬 回答/结论`、`[!TIP] 提示`、`🖍️ 兼容批注` 全五类实操实例、多轮回复与 `✅` 采纳、同词多次精准锚定（不串位）、一键替换原文（`⇄`）、无原文独立批注、普通无标记引用块、任务清单、KaTeX 公式与代码围栏隔离演示，并为旧版本缓存提供 `v23` 一次性平滑升级；
+  - 修正随包 `03-学术论文Typst实战.typ` 与内置 `03-Typst论文样章.typ` 中的数学公式为标准 Typst 语法并优化 Windows 字体回退；放行 [tauri.conf.json](src-tauri/tauri.conf.json) 生产 CSP 中的 `frame-src/object-src blob: data:`，保障用户按需安装本机 Typst CLI 后 PDF 预览在正式安装包内正常呈现。
+- **方案 3 纯离线零依赖全量分发（不内置 Typst 二进制以控包体）**：
+  - 在 [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) 启用 `bundle.windows.webviewInstallMode: { "type": "offlineInstaller", "silent": true }`，内嵌微软官方 Evergreen WebView2 完整离线安装器：目标机已有 WebView2（Win11 / 新 Win10）秒跳过，纯断网老旧 Win10 自动静默离线补装，全程零联网与零 Node/Python/VC++ 运行库依赖；
+  - 同步提供轻量联网引导覆盖配置 [src-tauri/tauri.lite.conf.json](src-tauri/tauri.lite.conf.json) 与 `npm run tauri:build:lite` 脚本，按需切换打包模式；Typst 保持可选外部 CLI 按需调用。
+- **性能优先正式桌面安装包构建与本机静默安装实机验收（`opt-level = 3`）**：
+  - Windows NSIS 简体中文方案 3 纯离线零依赖安装包：**`296.46 MiB`**（`310,857,121` 字节，`release/KOKAStudio_v2.3_x64-setup.exe`，含微软完整离线 WebView2 安装器与 87 个随包示例）；独立主程序：**`30.18 MiB`**（`31,641,088` 字节，`release/KOKAStudio_v2.3.exe`）；已清理旧版 `release/KOKAStudio_v2.2*` 归档，并保留本机独立旧软件 `节点地图-KOKA 3.0.0`。
+
+### 测试与验证
+- 前端 Vitest 提升至 **140 文件 / 1,034 项单测全绿**（新增 [docInteractionsAndExamples.test.ts](tests/v23/docInteractionsAndExamples.test.ts) 4 项单测，严检随包/内置示例五类批注及同词/无原文/回复采纳、编辑态同词跳过引用块定位与整卡点击直达跳转）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust 桌面端 `cargo test --workspace` **140 / 140 项单测全绿**，独立激活后端 `server/license-server` **5 / 5 项集成测试全绿**，`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `npm run verify:clean` 合规校验通过（`v2.3`）；三大只读源仓库保持 **0 改动**；本机静默安装更新耗时 `21.83s`（已有 WebView2 自动跳过），实机核验注册表 `DisplayVersion: 2.3.0`、`examples/` 87 文件与全五类批注实例、原生窗口 `KOKAStudio v2.3` 及双本机网关实时返回 `200 OK`。
+
 ## v2.2 (2026-12-24)
 
 ### 本地数据健康巡检、增量压缩 ZIP 备份安全回滚与可视化 UI 主题工坊

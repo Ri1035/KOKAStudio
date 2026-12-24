@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardList,
+  Crosshair,
   Edit3,
   GitCommitHorizontal,
   Hash,
@@ -64,7 +65,7 @@ interface DocNotesPanelProps {
   onSelectNote: (noteId: string) => void;
   onHoverNote: (noteId: string | null) => void;
   onJumpToQuote: (noteId: string) => void;
-  onCreateStandaloneNote: (kind: Exclude<PreviewNoteKind, 'answer'>, text: string) => void;
+  onCreateStandaloneNote: (kind: PreviewNoteKind, text: string) => void;
   onUpdateNote: (blockIndex: number, nextText: string, nextKind: PreviewNoteKind) => void;
   onDeleteNote: (blockIndex: number) => void;
   onMoveNote: (blockIndex: number, direction: 'up' | 'down') => void;
@@ -87,9 +88,10 @@ const FILTER_TABS: Array<{ id: 'all' | PreviewNoteKind; label: string }> = [
   { id: 'annotation', label: '🖍️' }
 ];
 
-const NEW_NOTE_KINDS: Array<{ kind: Exclude<PreviewNoteKind, 'answer'>; label: string }> = [
+const NEW_NOTE_KINDS: Array<{ kind: PreviewNoteKind; label: string }> = [
   { kind: 'question', label: '❓ 问题' },
   { kind: 'disagreement', label: '⁉️ 分歧' },
+  { kind: 'answer', label: '💬 回答' },
   { kind: 'tip', label: '✦ 提示' },
   { kind: 'annotation', label: '🖍️ 批注' }
 ];
@@ -135,7 +137,7 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
   const [numberMenuOpen, setNumberMenuOpen] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [creatingNote, setCreatingNote] = useState(false);
-  const [newKind, setNewKind] = useState<Exclude<PreviewNoteKind, 'answer'>>('question');
+  const [newKind, setNewKind] = useState<PreviewNoteKind>('question');
   const [newText, setNewText] = useState('');
 
   // 每张卡片的独立交互态
@@ -178,6 +180,24 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
     () => groupNotesByMode(filteredNotes, headings, groupMode),
     [filteredNotes, headings, groupMode]
   );
+
+  // 当激活批注发生变化时（如正文点击高亮或快捷键导航），若其所属分块被折叠则自动展开并滚入视野
+  useEffect(() => {
+    if (!activeNoteId) return;
+    const ownerGroup = groupedSections.find((g) => g.items.some((n) => n.id === activeNoteId));
+    if (ownerGroup && collapsedSections[ownerGroup.key]) {
+      setCollapsedSections((prev) => ({ ...prev, [ownerGroup.key]: false }));
+    }
+    window.requestAnimationFrame(() => {
+      const card = panelScrollRef.current?.querySelector<HTMLElement>(
+        `[data-note-card-id="${activeNoteId}"]`
+      );
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        onScrollLayout();
+      }
+    });
+  }, [activeNoteId, collapsedSections, groupedSections, onScrollLayout, panelScrollRef]);
 
   const handleCopyChecklist = async () => {
     const md = buildNotesMarkdownChecklist(filteredNotes, noteIndexMap, docTitle);
@@ -343,7 +363,7 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                 backgroundColor: 'var(--koka-bg-elevated)',
                 borderColor: 'var(--koka-border-strong)'
               }}
-              title="上一条批注"
+              title="上一条批注 (Alt+↑)"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
@@ -359,7 +379,7 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                 backgroundColor: 'var(--koka-bg-elevated)',
                 borderColor: 'var(--koka-border-strong)'
               }}
-              title="下一条批注"
+              title="下一条批注 (Alt+↓)"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
@@ -736,8 +756,12 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                     data-kind={note.kind}
                     onMouseEnter={() => onHoverNote(note.id)}
                     onMouseLeave={() => onHoverNote(null)}
-                    onClick={() => onSelectNote(note.id)}
-                    className={`koka-note-card p-2.5 space-y-2 text-xs ${isActive ? 'is-active' : ''}`}
+                    onClick={() => {
+                      onSelectNote(note.id);
+                      onJumpToQuote(note.id);
+                    }}
+                    className={`koka-note-card p-2.5 space-y-2 text-xs cursor-pointer ${isActive ? 'is-active' : ''}`}
+                    title="点击跳转到正文对应位置并高亮"
                   >
                     {/* 卡片头：类型徽标 + 序号 + 作者 + 行号 + 操作按钮 */}
                     <div className="flex items-center justify-between gap-1.5">
@@ -776,7 +800,19 @@ export const DocNotesPanel: React.FC<DocNotesPanelProps> = ({
                       </div>
 
                       <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                        <span className="text-[10px] font-mono opacity-55 mr-0.5">L{note.line}</span>
+                        <button
+                          type="button"
+                          data-testid={`doc-note-jump-${note.id}`}
+                          onClick={() => {
+                            onSelectNote(note.id);
+                            onJumpToQuote(note.id);
+                          }}
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded hover:bg-slate-500/15 text-[10px] font-mono opacity-75 hover:opacity-100 cursor-pointer mr-0.5"
+                          title={`跳转到正文第 ${note.line} 行对应位置`}
+                        >
+                          <Crosshair className="w-2.5 h-2.5" />
+                          <span>L{note.line}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => onMoveNote(note.blockIndex, 'up')}

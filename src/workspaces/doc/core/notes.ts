@@ -443,13 +443,16 @@ export function findPositionAnchor(anchors: PositionAnchor[], line: number): HTM
   return (before ?? anchors[0])?.el ?? null;
 }
 
-function visibleTextNodes(root: HTMLElement): Text[] {
+function visibleTextNodes(root: HTMLElement, skipBlockquote = false): Text[] {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = (node as Text).parentElement;
       if (!parent) return NodeFilter.FILTER_REJECT;
       if (parent.closest('script, style, .koka-note-hit-index, .katex-mathml')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (skipBlockquote && parent.closest('blockquote')) {
         return NodeFilter.FILTER_REJECT;
       }
       return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -459,12 +462,17 @@ function visibleTextNodes(root: HTMLElement): Text[] {
   return nodes;
 }
 
-/** 在渲染后的正文 DOM 中查找第 occurrence 次出现的原文片段（支持跨节点与跨段空白归一）。 */
-export function findQuoteRange(root: HTMLElement, quote: string, occurrence = 0): Range | null {
+/** 在正文 DOM 中查找第 occurrence 次出现的原文片段（支持跨节点与跨段空白归一）。 */
+function findQuoteRangeCore(
+  root: HTMLElement,
+  quote: string,
+  occurrence: number,
+  skipBlockquote: boolean
+): Range | null {
   const target = normalizeSpace(quote);
   if (!target) return null;
 
-  const nodes = visibleTextNodes(root);
+  const nodes = visibleTextNodes(root, skipBlockquote);
   if (!nodes.length) return null;
 
   let raw = '';
@@ -531,6 +539,19 @@ export function findQuoteRange(root: HTMLElement, quote: string, occurrence = 0)
   range.setStart(startChar.node, startChar.offset);
   range.setEnd(endChar.node, endChar.offset + 1);
   return range;
+}
+
+/** 在阅读态渲染后的正文 DOM 中查找第 occurrence 次出现的原文片段。 */
+export function findQuoteRange(root: HTMLElement, quote: string, occurrence = 0): Range | null {
+  return findQuoteRangeCore(root, quote, occurrence, false);
+}
+
+/**
+ * 在富文本编辑态（ProseMirror）正文中查找第 occurrence 次出现的原文片段。
+ * 自动跳过所有 blockquote 内部，避免误命中批注块里的「原文：…」回显。
+ */
+export function findQuoteRangeInEditor(root: HTMLElement, quote: string, occurrence = 0): Range | null {
+  return findQuoteRangeCore(root, quote, occurrence, true);
 }
 
 /** 清除上次包裹的高亮标记与角标。 */

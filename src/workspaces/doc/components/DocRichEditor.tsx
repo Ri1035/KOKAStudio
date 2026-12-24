@@ -9,10 +9,13 @@ import TaskItem from '@tiptap/extension-task-item';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import Placeholder from '@tiptap/extension-placeholder';
 import {
+  ArrowDown,
+  ArrowUp,
   Bold,
   CheckSquare,
   Code,
   Columns2,
+  Crosshair,
   FileCode,
   Heading1,
   Heading2,
@@ -23,24 +26,43 @@ import {
   ListOrdered,
   Minus,
   Quote,
+  Redo2,
   Rows2,
+  Send,
   Strikethrough,
   Table2,
   Trash2,
   Type,
-  Underline as UnderlineIcon
+  Underline as UnderlineIcon,
+  Undo2,
+  X
 } from 'lucide-react';
-import { getBodyStartLine, type PreviewNoteKind } from '../core/notes';
+import {
+  detectNoteKind,
+  getBodyStartLine,
+  NOTE_KIND_META,
+  type PreviewNote,
+  type PreviewNoteKind
+} from '../core/notes';
 import { parseTabSeparatedToTable } from '../core/docHelpers';
 
 interface DocRichEditorProps {
   markdown: string;
+  notes?: PreviewNote[];
   wideWidth?: boolean;
   resolveImageSrc?: (rawSrc: string) => string;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onChange: (nextMarkdown: string) => void;
   onSaveAsset: (filename: string, base64Data: string) => Promise<{ assetPath: string; previewUrl: string }>;
-  onInsertQuickNote: (kind: 'question' | 'disagreement' | 'tip', quote?: string) => void;
+  onCreateNoteAtCursor: (
+    kind: Exclude<PreviewNoteKind, 'annotation'>,
+    text: string,
+    quote?: string
+  ) => void;
+  onFocusNoteInPanel?: (noteId: string) => void;
+  onMoveNoteBlock?: (blockIndex: number, direction: 'up' | 'down') => void;
+  onDeleteNoteBlock?: (blockIndex: number) => void;
+  onScrollLayout?: () => void;
   onNotify?: (msg: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
@@ -51,6 +73,19 @@ interface RichContextMenuState {
   paragraphText: string;
   canConvertParagraph: boolean;
 }
+
+interface InlineNoteComposerState {
+  kind: Exclude<PreviewNoteKind, 'annotation'>;
+  quote: string;
+  draftText: string;
+}
+
+const COMPOSER_KINDS: Array<{ kind: Exclude<PreviewNoteKind, 'annotation'>; glyph: string; label: string }> = [
+  { kind: 'question', glyph: '❓', label: '问题' },
+  { kind: 'disagreement', glyph: '⁉️', label: '分歧' },
+  { kind: 'answer', glyph: '💬', label: '回答' },
+  { kind: 'tip', glyph: '✦', label: '提示' }
+];
 
 function splitFrontmatter(src: string): { frontmatterPrefix: string; body: string } {
   const normalized = src.replace(/\r\n?/g, '\n');
@@ -136,12 +171,17 @@ function convertActiveTableToText(ed: Editor): boolean {
 
 export const DocRichEditor: React.FC<DocRichEditorProps> = ({
   markdown,
+  notes = [],
   wideWidth = false,
   resolveImageSrc,
   scrollContainerRef,
   onChange,
   onSaveAsset,
-  onInsertQuickNote,
+  onCreateNoteAtCursor,
+  onFocusNoteInPanel,
+  onMoveNoteBlock,
+  onDeleteNoteBlock,
+  onScrollLayout,
   onNotify
 }) => {
   const { frontmatterPrefix, body } = useMemo(() => splitFrontmatter(markdown), [markdown]);
@@ -161,9 +201,17 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
   const onNotifyRef = useRef(onNotify);
   onNotifyRef.current = onNotify;
 
+  const onScrollLayoutRef = useRef(onScrollLayout);
+  onScrollLayoutRef.current = onScrollLayout;
+
   const editorRef = useRef<Editor | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [contextMenu, setContextMenu] = useState<RichContextMenuState | null>(null);
+  const [noteComposer, setNoteComposer] = useState<InlineNoteComposerState | null>(null);
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [tableRows, setTableRows] = useState(3);
+  const [tableCols, setTableCols] = useState(3);
+  const [activeNoteInCursor, setActiveNoteInCursor] = useState<PreviewNote | null>(null);
 
   // 原生轻量图片节点：DOM 渲染时解析桌面/示范可访问 URL，序列化回写严格保留原始相对路径 `assets/...`
   const docImageExtension = useMemo(
@@ -348,6 +396,158 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
     editor.commands.setContent(body, { contentType: 'markdown', emitUpdate: false });
   }, [editor, body]);
 
+  // 自动识别编辑态内的五色批注引用块并同步 data-note-kind 属性 + 通知重绘连线
+  useEffect(() => {
+    if (!editor) return;
+    const decorateBlocks = () => {
+      const pm = editor.view?.dom as HTMLElement | undefined;
+      if (!pm) return;
+      pm.querySelectorAll<HTMLElement>('blockquote').forEach((bq) => {
+        const firstLine = (bq.textContent ?? '').trim().split('\n')[0]?.trim() ?? '';
+        const detected = detectNoteKind(firstLine);
+        if (detected) {
+          bq.dataset.noteKind = detected.kind;
+        } else {
+          delete bq.dataset.noteKind;
+        }
+      });
+      onScrollLayoutRef.current?.();
+    };
+    const raf = window.requestAnimationFrame(decorateBlocks);
+    return () => window.cancelAnimationFrame(raf);
+  }, [editor, body, notes]);
+
+  // 追踪光标是否位于某个批注引用块内，联动显示原位批注操作条
+  useEffect(() => {
+    if (!editor) {
+      setActiveNoteInCursor(null);
+      return;
+    }
+    const syncActiveBlockNote = () => {
+      if (!editor.isActive('blockquote')) {
+        setActiveNoteInCursor(null);
+        return;
+      }
+      const { $from } = editor.state.selection;
+      let bqDepth = -1;
+      for (let d = $from.depth; d > 0; d -= 1) {
+        if ($from.node(d).type.name === 'blockquote') {
+          bqDepth = d;
+          break;
+        }
+      }
+      if (bqDepth < 0) {
+        setActiveNoteInCursor(null);
+        return;
+      }
+      const targetPos = $from.before(bqDepth);
+      let bqIdx = 0;
+      let matchedIdx = -1;
+      editor.state.doc.forEach((child, offset) => {
+        if (child.type.name === 'blockquote') {
+          if (offset === targetPos) matchedIdx = bqIdx;
+          bqIdx += 1;
+        }
+      });
+      const hit =
+        matchedIdx >= 0
+          ? notes.find((n) => n.blockIndex === matchedIdx) ?? null
+          : null;
+      setActiveNoteInCursor(hit);
+    };
+    syncActiveBlockNote();
+    editor.on('selectionUpdate', syncActiveBlockNote);
+    editor.on('update', syncActiveBlockNote);
+    return () => {
+      editor.off('selectionUpdate', syncActiveBlockNote);
+      editor.off('update', syncActiveBlockNote);
+    };
+  }, [editor, notes]);
+
+  // 打开原位批注输入弹层（自动带入当前选区文本或光标所在段落作为原文）
+  const openInlineNoteComposer = (
+    kind: Exclude<PreviewNoteKind, 'annotation'>,
+    explicitQuote?: string
+  ) => {
+    let quote = explicitQuote?.trim() ?? '';
+    if (!quote && editor) {
+      const { from, to, $from } = editor.state.selection;
+      const selText = from !== to ? editor.state.doc.textBetween(from, to, ' ').trim() : '';
+      const paraText =
+        !editor.isActive('blockquote') && !editor.isActive('codeBlock')
+          ? ($from.parent?.textContent?.trim() ?? '')
+          : '';
+      quote = (selText || paraText).slice(0, 200);
+    }
+    setNoteComposer({
+      kind,
+      quote,
+      draftText: ''
+    });
+  };
+
+  const handleSubmitInlineComposer = () => {
+    if (!noteComposer || !noteComposer.draftText.trim()) return;
+    onCreateNoteAtCursor(
+      noteComposer.kind,
+      noteComposer.draftText.trim(),
+      noteComposer.quote.trim() || undefined
+    );
+    setNoteComposer(null);
+  };
+
+  const insertSizedTable = (rows: number, cols: number) => {
+    if (!editor) return;
+    const safeRows = Math.max(2, Math.min(12, Math.round(rows)));
+    const safeCols = Math.max(2, Math.min(8, Math.round(cols)));
+    const prevTableCount = (() => {
+      let count = 0;
+      editor.state.doc.descendants((n) => {
+        if (n.type.name === 'table') count += 1;
+      });
+      return count;
+    })();
+    const ok = editor
+      .chain()
+      .focus()
+      .insertTable({ rows: safeRows, cols: safeCols, withHeaderRow: true })
+      .run();
+    if (!ok) {
+      editor
+        .chain()
+        .focus('end')
+        .insertContent('<p></p>')
+        .insertTable({ rows: safeRows, cols: safeCols, withHeaderRow: true })
+        .run();
+    }
+    if (!editor.isActive('table')) {
+      let seenTables = 0;
+      let targetCellPos: number | null = null;
+      editor.state.doc.descendants((node, pos) => {
+        if (targetCellPos !== null) return false;
+        if (node.type.name === 'table') {
+          seenTables += 1;
+          if (seenTables > prevTableCount) {
+            node.descendants((child, relPos) => {
+              if (targetCellPos !== null) return false;
+              if (child.type.name === 'paragraph') {
+                targetCellPos = pos + 1 + relPos + 1;
+                return false;
+              }
+              return true;
+            });
+          }
+          return false;
+        }
+        return true;
+      });
+      if (targetCellPos !== null) {
+        editor.chain().focus().setTextSelection(targetCellPos).run();
+      }
+    }
+    setTablePickerOpen(false);
+  };
+
   // 关闭编辑态右键菜单
   useEffect(() => {
     if (!contextMenu) return;
@@ -427,12 +627,37 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
       {/* 紧凑富文本格式工具条 */}
       {editor && (
         <div
-          className="px-4 py-1.5 border-b flex items-center gap-1 flex-wrap shrink-0 select-none"
+          className="px-4 py-1.5 border-b flex items-center gap-1 flex-wrap shrink-0 select-none relative"
           style={{
             backgroundColor: 'var(--koka-bg-surface)',
             borderColor: 'var(--koka-border)'
           }}
         >
+          <button
+            type="button"
+            disabled={!editor.can().undo()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().undo().run()}
+            className={`${btnCls(false)} disabled:opacity-35`}
+            style={btnStyle(false)}
+            title="撤销 (Ctrl+Z)"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={!editor.can().redo()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().redo().run()}
+            className={`${btnCls(false)} disabled:opacity-35`}
+            style={btnStyle(false)}
+            title="重做 (Ctrl+Y)"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+
+          <span className="w-px h-4 mx-1" style={{ backgroundColor: 'var(--koka-border-strong)' }} />
+
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -569,63 +794,93 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
           >
             <FileCode className="w-3.5 h-3.5" />
           </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              const prevTableCount = (() => {
-                let count = 0;
-                editor.state.doc.descendants((n) => {
-                  if (n.type.name === 'table') count += 1;
-                });
-                return count;
-              })();
-              const ok = editor
-                .chain()
-                .focus()
-                .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-                .run();
-              if (!ok) {
-                // 若当前选区位置（如代码块内）无法直接插表，退到文末新段落再插入
-                editor
-                  .chain()
-                  .focus('end')
-                  .insertContent('<p></p>')
-                  .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-                  .run();
-              }
-              if (!editor.isActive('table')) {
-                let seenTables = 0;
-                let targetCellPos: number | null = null;
-                editor.state.doc.descendants((node, pos) => {
-                  if (targetCellPos !== null) return false;
-                  if (node.type.name === 'table') {
-                    seenTables += 1;
-                    if (seenTables > prevTableCount) {
-                      node.descendants((child, relPos) => {
-                        if (targetCellPos !== null) return false;
-                        if (child.type.name === 'paragraph') {
-                          targetCellPos = pos + 1 + relPos + 1;
-                          return false;
-                        }
-                        return true;
-                      });
-                    }
-                    return false;
-                  }
-                  return true;
-                });
-                if (targetCellPos !== null) {
-                  editor.chain().focus().setTextSelection(targetCellPos).run();
-                }
-              }
-            }}
-            className={btnCls(inTable)}
-            style={btnStyle(inTable)}
-            title="插入 3×3 表格（也支持直接粘贴 Excel/WPS 表格）"
-          >
-            <Table2 className="w-3.5 h-3.5" />
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="doc-insert-table-btn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setTablePickerOpen((v) => !v)}
+              className={btnCls(inTable || tablePickerOpen)}
+              style={btnStyle(inTable || tablePickerOpen)}
+              title="插入自定义行列数表格（也支持直接粘贴 Excel/WPS 表格）"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+            </button>
+
+            {tablePickerOpen && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute left-0 top-full mt-1.5 z-40 w-56 rounded-xl border shadow-2xl p-3 space-y-2.5 text-xs"
+                style={{
+                  backgroundColor: 'var(--koka-bg-elevated)',
+                  borderColor: 'var(--koka-border-strong)',
+                  color: 'var(--koka-text-main)'
+                }}
+              >
+                <div className="flex items-center justify-between font-semibold">
+                  <span>插入表格</span>
+                  <button
+                    type="button"
+                    onClick={() => setTablePickerOpen(false)}
+                    className="opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <label className="space-y-1">
+                    <span className="opacity-75">行数 (2–12)</span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={12}
+                      value={tableRows}
+                      onChange={(e) => setTableRows(Number(e.target.value) || 3)}
+                      className="w-full px-2 py-1 rounded border bg-transparent font-mono"
+                      style={{ borderColor: 'var(--koka-border-strong)' }}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="opacity-75">列数 (2–8)</span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={8}
+                      value={tableCols}
+                      onChange={(e) => setTableCols(Number(e.target.value) || 3)}
+                      className="w-full px-2 py-1 rounded border bg-transparent font-mono"
+                      style={{ borderColor: 'var(--koka-border-strong)' }}
+                    />
+                  </label>
+                </div>
+                <div className="flex items-center gap-1 flex-wrap text-[10.5px]">
+                  {[
+                    [3, 3],
+                    [4, 4],
+                    [5, 3]
+                  ].map(([r, c]) => (
+                    <button
+                      key={`${r}x${c}`}
+                      type="button"
+                      onClick={() => insertSizedTable(r!, c!)}
+                      className="px-2 py-0.5 rounded border hover:bg-slate-500/15 cursor-pointer font-mono"
+                      style={{ borderColor: 'var(--koka-border-strong)' }}
+                    >
+                      {r}×{c}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => insertSizedTable(tableRows, tableCols)}
+                    className="ml-auto px-2.5 py-1 rounded-md text-white font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'var(--koka-accent)' }}
+                  >
+                    插入
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -648,7 +903,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
+            accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -658,33 +913,202 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
           />
 
           <div className="ml-auto flex items-center gap-1 text-[11px]">
-            <span className="opacity-55 hidden xl:inline mr-1">快捷插批注：</span>
+            <span className="opacity-55 hidden xl:inline mr-1">插入批注：</span>
             <button
               type="button"
-              onClick={() => onInsertQuickNote('question')}
+              onClick={() => openInlineNoteComposer('question')}
               className="px-1.5 py-0.5 rounded-md border hover:bg-rose-500/15 cursor-pointer"
               style={{ borderColor: 'var(--koka-border-strong)' }}
-              title="插入问题批注块（也可右键正文段落）"
+              title="在光标所在段落后插入 ❓ 问题批注"
             >
               ❓
             </button>
             <button
               type="button"
-              onClick={() => onInsertQuickNote('disagreement')}
+              onClick={() => openInlineNoteComposer('disagreement')}
               className="px-1.5 py-0.5 rounded-md border hover:bg-blue-500/15 cursor-pointer"
               style={{ borderColor: 'var(--koka-border-strong)' }}
-              title="插入分歧批注块（也可右键正文段落）"
+              title="在光标所在段落后插入 ⁉️ 分歧批注"
             >
               ⁉️
             </button>
             <button
               type="button"
-              onClick={() => onInsertQuickNote('tip')}
+              onClick={() => openInlineNoteComposer('answer')}
+              className="px-1.5 py-0.5 rounded-md border hover:bg-slate-500/15 cursor-pointer"
+              style={{ borderColor: 'var(--koka-border-strong)' }}
+              title="在光标所在段落后插入 💬 回答/结论批注"
+            >
+              💬
+            </button>
+            <button
+              type="button"
+              onClick={() => openInlineNoteComposer('tip')}
               className="px-1.5 py-0.5 rounded-md border hover:bg-amber-500/15 cursor-pointer"
               style={{ borderColor: 'var(--koka-border-strong)' }}
-              title="插入提示块（也可右键正文段落）"
+              title="在光标所在段落后插入 ✦ 提示块"
             >
               ✦
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 光标在批注块内时显示的原位快捷批注操作条（对齐 KOKA-MKEditor §4.2） */}
+      {editor && activeNoteInCursor && (
+        <div
+          data-testid="doc-active-note-bar"
+          className="px-4 py-1 border-b flex items-center gap-1.5 flex-wrap shrink-0 text-[11px] select-none"
+          style={{
+            backgroundColor: 'var(--koka-bg-elevated)',
+            borderColor: 'var(--koka-border)'
+          }}
+        >
+          <span
+            className="font-bold inline-flex items-center gap-1 mr-1"
+            style={{ color: NOTE_KIND_META[activeNoteInCursor.kind].color }}
+          >
+            <span>{NOTE_KIND_META[activeNoteInCursor.kind].glyph}</span>
+            <span>当前批注 · {activeNoteInCursor.kindLabel} (L{activeNoteInCursor.line})</span>
+          </span>
+          {onFocusNoteInPanel && (
+            <button
+              type="button"
+              onClick={() => onFocusNoteInPanel(activeNoteInCursor.id)}
+              className="px-2 py-0.5 rounded border hover:bg-slate-500/15 inline-flex items-center gap-1 cursor-pointer font-medium"
+              style={{ borderColor: 'var(--koka-border-strong)' }}
+              title="在右侧批注栏展开并定位该批注卡片（可回复、采纳或替换原文）"
+            >
+              <Crosshair className="w-3 h-3" /> 在右侧栏管理/回复
+            </button>
+          )}
+          {onMoveNoteBlock && (
+            <>
+              <button
+                type="button"
+                onClick={() => onMoveNoteBlock(activeNoteInCursor.blockIndex, 'up')}
+                className="px-1.5 py-0.5 rounded border hover:bg-slate-500/15 inline-flex items-center gap-0.5 cursor-pointer"
+                style={{ borderColor: 'var(--koka-border-strong)' }}
+                title="同节内上移批注"
+              >
+                <ArrowUp className="w-3 h-3" /> 上移
+              </button>
+              <button
+                type="button"
+                onClick={() => onMoveNoteBlock(activeNoteInCursor.blockIndex, 'down')}
+                className="px-1.5 py-0.5 rounded border hover:bg-slate-500/15 inline-flex items-center gap-0.5 cursor-pointer"
+                style={{ borderColor: 'var(--koka-border-strong)' }}
+                title="同节内下移批注"
+              >
+                <ArrowDown className="w-3 h-3" /> 下移
+              </button>
+            </>
+          )}
+          {onDeleteNoteBlock && (
+            <button
+              type="button"
+              onClick={() => onDeleteNoteBlock(activeNoteInCursor.blockIndex)}
+              className="px-2 py-0.5 rounded border border-rose-500/40 text-rose-400 hover:bg-rose-500/15 inline-flex items-center gap-1 cursor-pointer ml-auto"
+              title="删除此批注块"
+            >
+              <Trash2 className="w-3 h-3" /> 删除批注
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 原位新建批注弹层（彻底替代硬编码占位文本） */}
+      {noteComposer && (
+        <div
+          data-testid="doc-rich-note-composer"
+          className="px-4 py-2.5 border-b space-y-2 text-xs shrink-0"
+          style={{
+            backgroundColor: 'var(--koka-bg-elevated)',
+            borderColor: 'var(--koka-border-strong)'
+          }}
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1 flex-wrap">
+              <span className="font-bold mr-1">新建批注：</span>
+              {COMPOSER_KINDS.map((item) => (
+                <button
+                  key={item.kind}
+                  type="button"
+                  onClick={() => setNoteComposer((prev) => (prev ? { ...prev, kind: item.kind } : null))}
+                  className="px-2 py-0.5 rounded-md border text-[11px] cursor-pointer"
+                  style={
+                    noteComposer.kind === item.kind
+                      ? {
+                          borderColor: NOTE_KIND_META[item.kind].color,
+                          color: NOTE_KIND_META[item.kind].color,
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          fontWeight: 700
+                        }
+                      : { borderColor: 'var(--koka-border)', opacity: 0.75 }
+                  }
+                >
+                  {item.glyph} {item.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setNoteComposer(null)}
+              className="p-0.5 rounded opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] opacity-70 shrink-0">关联原文：</span>
+            <input
+              type="text"
+              value={noteComposer.quote}
+              onChange={(e) => setNoteComposer((prev) => (prev ? { ...prev, quote: e.target.value } : null))}
+              placeholder="留空则创建无原文独立批注，填写则锚定到对应正文…"
+              className="flex-1 min-w-0 px-2 py-1 rounded-md border bg-transparent text-[11px] focus:outline-none"
+              style={{ borderColor: 'var(--koka-border)' }}
+            />
+          </div>
+
+          <textarea
+            autoFocus
+            rows={2}
+            value={noteComposer.draftText}
+            onChange={(e) => setNoteComposer((prev) => (prev ? { ...prev, draftText: e.target.value } : null))}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                handleSubmitInlineComposer();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setNoteComposer(null);
+              }
+            }}
+            placeholder="输入批注正文… (Ctrl+Enter 立即写入当前段落之后)"
+            className="w-full px-2.5 py-1.5 rounded-lg border bg-transparent text-xs focus:outline-none resize-none"
+            style={{ borderColor: 'var(--koka-border-strong)' }}
+          />
+
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setNoteComposer(null)}
+              className="px-2 py-1 rounded opacity-75 hover:opacity-100 cursor-pointer"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={!noteComposer.draftText.trim()}
+              onClick={handleSubmitInlineComposer}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-white font-semibold cursor-pointer disabled:opacity-40"
+              style={{ backgroundColor: NOTE_KIND_META[noteComposer.kind].color }}
+            >
+              <Send className="w-3 h-3" />
+              <span>写入批注</span>
             </button>
           </div>
         </div>
@@ -768,6 +1192,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
       {/* Tiptap 编辑滚动区 */}
       <div
         ref={scrollContainerRef}
+        onScroll={() => onScrollLayoutRef.current?.()}
         onContextMenu={handleEditorContextMenu}
         className="flex-1 overflow-y-auto koka-doc-tiptap"
       >
@@ -814,6 +1239,7 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
               [
                 { kind: 'question', label: '❓ 插入问题批注' },
                 { kind: 'disagreement', label: '⁉️ 插入分歧批注' },
+                { kind: 'answer', label: '💬 插入回答/结论批注' },
                 { kind: 'tip', label: '✦ 插入写作提示' }
               ] as const
             ).map((item) => (
@@ -821,8 +1247,8 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
                 key={item.kind}
                 type="button"
                 onClick={() => {
-                  const quote = (contextMenu.selectedText || contextMenu.paragraphText).slice(0, 200) || undefined;
-                  onInsertQuickNote(item.kind, quote);
+                  const quote = (contextMenu.selectedText || contextMenu.paragraphText).slice(0, 200) || '';
+                  openInlineNoteComposer(item.kind, quote);
                   setContextMenu(null);
                 }}
                 className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-slate-500/15 cursor-pointer"

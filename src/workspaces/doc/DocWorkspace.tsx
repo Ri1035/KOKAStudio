@@ -23,6 +23,8 @@ import {
 import {
   collectHeadings,
   drawNoteLines,
+  findQuoteRangeInEditor,
+  isNoteBlockquote,
   parsePreviewNotes,
   stripNoteBlocksForReading,
   type NoteLineAnchor,
@@ -751,13 +753,13 @@ export const DocWorkspace: React.FC = () => {
     [conflictState, handleSave, viewMode]
   );
 
-  // SVG 实时原文连线绘制（经 requestAnimationFrame 节流）
+  // SVG 实时原文连线绘制（经 requestAnimationFrame 节流；阅读态与富文本编辑态均支持）
   const redrawLinesNow = useCallback(() => {
     const svg = svgRef.current;
     const stage = stageRef.current;
     if (!svg || !stage) return;
 
-    if (viewMode !== 'reading' || !notesPanelOpen || isTypstFile || lineMode === 'off') {
+    if ((viewMode !== 'reading' && viewMode !== 'rich') || !notesPanelOpen || isTypstFile || lineMode === 'off') {
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       return;
     }
@@ -775,21 +777,63 @@ export const DocWorkspace: React.FC = () => {
     });
 
     const anchors: NoteLineAnchor[] = [];
-    for (const note of notes) {
-      const card = cardsById.get(note.id);
-      if (!card) continue;
-      const marks = anchorsRef.current.marksByNoteId.get(note.id);
-      if (marks && marks.length > 0) {
-        anchors.push({ id: note.id, kind: note.kind, marks, card });
-        continue;
+    if (viewMode === 'reading') {
+      for (const note of notes) {
+        const card = cardsById.get(note.id);
+        if (!card) continue;
+        const marks = anchorsRef.current.marksByNoteId.get(note.id);
+        if (marks && marks.length > 0) {
+          anchors.push({ id: note.id, kind: note.kind, marks, card });
+          continue;
+        }
+        const posEl = anchorsRef.current.positionAnchorByNoteId.get(note.id);
+        if (posEl) {
+          anchors.push({ id: note.id, kind: note.kind, marks: [posEl], card, position: true });
+        }
       }
-      const posEl = anchorsRef.current.positionAnchorByNoteId.get(note.id);
-      if (posEl) {
-        anchors.push({ id: note.id, kind: note.kind, marks: [posEl], card, position: true });
+    } else if (viewMode === 'rich') {
+      const pmRoot = richScrollRef.current?.querySelector<HTMLElement>('.ProseMirror') ?? null;
+      if (pmRoot) {
+        const allBlockquotes = Array.from(pmRoot.querySelectorAll<HTMLElement>('blockquote')).filter(
+          (el) => !el.parentElement?.closest('blockquote')
+        );
+        for (const note of notes) {
+          const card = cardsById.get(note.id);
+          if (!card) continue;
+          if (note.quote) {
+            const quoteText = note.quote;
+            const quoteOcc = note.quoteOccurrence;
+            if (findQuoteRangeInEditor(pmRoot, quoteText, quoteOcc)) {
+              anchors.push({
+                id: note.id,
+                kind: note.kind,
+                marks: [],
+                card,
+                measure: () => findQuoteRangeInEditor(pmRoot, quoteText, quoteOcc)?.getBoundingClientRect() ?? null
+              });
+              continue;
+            }
+          }
+          const bq = allBlockquotes[note.blockIndex] ?? null;
+          if (bq) {
+            let prev = bq.previousElementSibling as HTMLElement | null;
+            while (prev && isNoteBlockquote(prev)) {
+              prev = prev.previousElementSibling as HTMLElement | null;
+            }
+            anchors.push({
+              id: note.id,
+              kind: note.kind,
+              marks: [prev ?? bq],
+              card,
+              position: Boolean(prev)
+            });
+          }
+        }
       }
     }
 
-    const viewport = readingScrollRef.current?.getBoundingClientRect() ?? null;
+    const viewport =
+      (viewMode === 'reading' ? readingScrollRef.current : richScrollRef.current)?.getBoundingClientRect() ?? null;
     drawNoteLines(svg, stage, anchors, panelEl, {
       bufferPx: 40,
       viewport,
@@ -904,6 +948,21 @@ export const DocWorkspace: React.FC = () => {
         setWordStatsOpen(false);
         return;
       }
+      // Alt+↑ / Alt+↓：快速在上一条/下一条批注之间跳转巡航
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        if (!latestStateRef.current.isTypstFile && notes.length > 0) {
+          e.preventDefault();
+          const idx = notes.findIndex((n) => n.id === activeNoteId);
+          const delta = e.key === 'ArrowDown' ? 1 : -1;
+          const base = idx >= 0 ? idx : delta > 0 ? -1 : 0;
+          const next = notes[(base + delta + notes.length) % notes.length];
+          if (next) {
+            setActiveNoteId(next.id);
+            handleJumpToQuoteRef.current(next.id);
+          }
+          return;
+        }
+      }
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 's') {
@@ -929,7 +988,7 @@ export const DocWorkspace: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleChangeViewModeSafe, handleSave, notesPanelOpen, updateUiPrefs, viewMode, wordStatsOpen]);
+  }, [activeNoteId, handleChangeViewModeSafe, handleSave, notes, notesPanelOpen, updateUiPrefs, viewMode, wordStatsOpen]);
 
   // 批注纯逻辑写回操作
   const applyBlockEdit = useCallback(
@@ -965,7 +1024,7 @@ export const DocWorkspace: React.FC = () => {
   );
 
   const handleCreateStandaloneNote = useCallback(
-    (kind: Exclude<PreviewNoteKind, 'answer'>, text: string, quote?: string) => {
+    (kind: PreviewNoteKind, text: string, quote?: string) => {
       applyBlockEdit(insertNoteBlock(content, { kind, text, quote }), '已新增批注');
     },
     [applyBlockEdit, content]
@@ -1104,47 +1163,96 @@ export const DocWorkspace: React.FC = () => {
     [notesPanelOpen, updateUiPrefs]
   );
 
-  // 点击右侧卡片原文 -> 阅读态滚到对应高亮/位置锚点；富文本编辑态滚到对应批注引用块并脉冲高亮
+  // 点击右侧卡片 -> 三态全精准跳转并脉冲闪烁高亮，绝不哑火
   const handleJumpToQuote = useCallback(
     (noteId: string) => {
+      const targetNote = notes.find((n) => n.id === noteId);
+      setActiveNoteId(noteId);
+
       if (viewMode === 'rich') {
-        const targetNote = notes.find((n) => n.id === noteId);
         if (!targetNote) return;
-        const blocks = Array.from(
-          document.querySelectorAll<HTMLElement>('.ws-doc .ProseMirror blockquote')
-        );
-        const probe = (targetNote.text || targetNote.quote || '').slice(0, 18).trim();
-        const hit =
-          (probe ? blocks.find((b) => (b.textContent ?? '').includes(probe)) : null) ??
-          blocks[targetNote.blockIndex] ??
-          null;
-        if (hit) {
-          hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          pulseElement(hit);
-          return;
+        const pmRoot = richScrollRef.current?.querySelector<HTMLElement>('.ProseMirror') ?? null;
+        if (pmRoot) {
+          // 1) 若批注关联「原文：」，优先直接定位并高亮编辑器正文里的对应原文所在块
+          if (targetNote.quote) {
+            const range = findQuoteRangeInEditor(pmRoot, targetNote.quote, targetNote.quoteOccurrence);
+            if (range) {
+              const container =
+                range.startContainer.nodeType === Node.TEXT_NODE
+                  ? range.startContainer.parentElement
+                  : (range.startContainer as HTMLElement);
+              const blockEl =
+                container?.closest<HTMLElement>('p, li, h1, h2, h3, h4, td, th, pre') ?? container;
+              if (blockEl) {
+                blockEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                pulseElement(blockEl);
+                scheduleRedrawLines();
+                return;
+              }
+            }
+          }
+          // 2) 无原文或正文未找到时，精准定位对应批注引用块
+          const blocks = Array.from(pmRoot.querySelectorAll<HTMLElement>('blockquote')).filter(
+            (el) => !el.parentElement?.closest('blockquote')
+          );
+          const probe = (targetNote.text || targetNote.quote || '').slice(0, 18).trim();
+          const hit =
+            blocks[targetNote.blockIndex] ??
+            (probe ? blocks.find((b) => (b.textContent ?? '').includes(probe)) : null) ??
+            null;
+          if (hit) {
+            hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            pulseElement(hit);
+            scheduleRedrawLines();
+            return;
+          }
         }
       }
+
       if (viewMode === 'source') {
-        const targetNote = notes.find((n) => n.id === noteId);
         if (targetNote) {
           setSourceJumpLine(targetNote.line);
           window.setTimeout(() => setSourceJumpLine(null), 150);
           return;
         }
       }
+
       if (viewMode !== 'reading') {
         handleChangeViewModeSafe('reading');
       }
+
       window.requestAnimationFrame(() => {
         const marks = anchorsRef.current.marksByNoteId.get(noteId);
-        const targetEl = marks?.[0] ?? anchorsRef.current.positionAnchorByNoteId.get(noteId);
-        targetEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        pulseElement(targetEl);
+        let targetEl: HTMLElement | null =
+          marks?.[0] ?? anchorsRef.current.positionAnchorByNoteId.get(noteId) ?? null;
+
+        // 兜底：若刚切换视图或锚点表尚未包含该条，则按正文行号匹配最邻近的 [data-line] 块
+        if (!targetEl && targetNote && readingScrollRef.current) {
+          const lineEls = Array.from(
+            readingScrollRef.current.querySelectorAll<HTMLElement>('[data-line], [data-heading-line]')
+          );
+          let best: HTMLElement | null = null;
+          for (const el of lineEls) {
+            const ln = Number(el.dataset.line ?? el.dataset.headingLine);
+            if (Number.isFinite(ln) && ln <= targetNote.line) {
+              best = el;
+            }
+          }
+          targetEl = best ?? lineEls[0] ?? null;
+        }
+
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          pulseElement(targetEl);
+        }
         scheduleRedrawLines();
       });
     },
     [handleChangeViewModeSafe, notes, scheduleRedrawLines, viewMode]
   );
+
+  const handleJumpToQuoteRef = useRef(handleJumpToQuote);
+  handleJumpToQuoteRef.current = handleJumpToQuote;
 
   // 点击大纲标题 -> 精准滚动定位 + 柔和脉冲高亮
   const handleJumpToHeading = useCallback(
@@ -1709,19 +1817,20 @@ export const DocWorkspace: React.FC = () => {
             ) : viewMode === 'rich' ? (
               <DocRichEditor
                 markdown={content}
+                notes={notes}
                 wideWidth={wideWidth}
                 resolveImageSrc={resolveImageSrc}
                 scrollContainerRef={richScrollRef}
                 onChange={setContent}
                 onSaveAsset={handleSaveAsset}
-                onNotify={showToast}
-                onInsertQuickNote={(kind, quote) =>
-                  handleCreateStandaloneNote(
-                    kind,
-                    `请在此填写${kind === 'question' ? '问题' : kind === 'disagreement' ? '分歧说明' : '提示内容'}`,
-                    quote
-                  )
+                onCreateNoteAtCursor={(kind, text, quote) =>
+                  handleCreateStandaloneNote(kind, text, quote)
                 }
+                onFocusNoteInPanel={handleSelectNoteFromBody}
+                onMoveNoteBlock={handleMoveNote}
+                onDeleteNoteBlock={handleDeleteNote}
+                onScrollLayout={scheduleRedrawLines}
+                onNotify={showToast}
               />
             ) : (
               <DocSourceEditor
