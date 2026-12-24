@@ -46,6 +46,13 @@ function stripEmbeddedDataUrlsForDisk(project: ProjectData): ProjectData {
   const cloned = deepClone(project);
   cloned.canvases.forEach(canvas => {
     canvas.nodes.forEach(node => {
+      if (!node.data) return;
+      if (!Array.isArray(node.data.blocks)) {
+        node.data.blocks = [];
+      }
+      if (!Array.isArray(node.data.ports)) {
+        node.data.ports = [];
+      }
       node.data.blocks = node.data.blocks.map(block => {
         // Windows WebView2 serves Tauri assets via http://asset.localhost/... rather than asset://
         if (block.kind === 'image' && block.assetPath && block.src && !block.src.startsWith('data:')) {
@@ -61,9 +68,16 @@ function stripEmbeddedDataUrlsForDisk(project: ProjectData): ProjectData {
 async function hydrateProjectAssets(dirPath: string, project: ProjectData): Promise<ProjectData> {
   for (const canvas of project.canvases) {
     for (const node of canvas.nodes) {
+      if (!node.data) continue;
+      if (!Array.isArray(node.data.blocks)) {
+        node.data.blocks = [];
+      }
+      if (!Array.isArray(node.data.ports)) {
+        node.data.ports = [];
+      }
       for (let i = 0; i < node.data.blocks.length; i++) {
         const block = node.data.blocks[i];
-        if (block.kind !== 'image') continue;
+        if (!block || block.kind !== 'image') continue;
         const imgBlock = block as ImageBlock;
         if (!imgBlock.assetPath) continue;
         if (imgBlock.src && imgBlock.src.startsWith('data:')) continue;

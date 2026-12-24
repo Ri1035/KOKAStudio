@@ -178,7 +178,7 @@ export function buildZip(files: ZipFile[], now = new Date()): Uint8Array {
   return out;
 }
 
-/** 解析相对文档路径的本地图片引用（拒绝外链、绝对路径与 `..` 越界路径）。 */
+/** 解析相对文档路径的本地图片引用（支持子目录合法 `../assets/...`，拒绝外链、绝对路径与越出工作区根目录的 `..`）。 */
 export function resolveLocalImage(docPath: string, ref: string): LocalImageRef | null {
   let raw = ref.trim();
   if (raw.startsWith('<') && raw.endsWith('>')) raw = raw.slice(1, -1);
@@ -189,11 +189,27 @@ export function resolveLocalImage(docPath: string, ref: string): LocalImageRef |
     // 非法 URI 编码保留原样
   }
   if (!raw) return null;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//') || raw.startsWith('/')) return null;
-  const segments = raw.split('/').filter((item) => item && item !== '.');
-  if (segments.includes('..')) return null;
-  const wire = docPath.split('/').slice(0, -1).concat(segments).join('/');
-  return { name: segments.join('/'), wire };
+  const normalized = raw.replace(/\\/g, '/');
+  if (/^[a-z][a-z0-9+.-]*:/i.test(normalized) || normalized.startsWith('//') || normalized.startsWith('/')) {
+    return null;
+  }
+
+  const baseSegments = docPath.replace(/\\/g, '/').split('/').slice(0, -1).filter(Boolean);
+  const resolved = [...baseSegments];
+  for (const part of normalized.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (resolved.length === 0) return null;
+      resolved.pop();
+    } else {
+      resolved.push(part);
+    }
+  }
+  if (resolved.length === 0) return null;
+  const wire = resolved.join('/');
+  const cleanDirect = normalized.split('/').filter((item) => item && item !== '.');
+  const name = cleanDirect.includes('..') ? wire : cleanDirect.join('/');
+  return { name, wire };
 }
 
 /** 从 Markdown 收集可打包的本地图片引用（自动去重并跳过代码围栏与外链）。 */

@@ -98,18 +98,27 @@ describe('Markdown 图片占位、ZIP 打包与自包含 HTML 导出 (exportMd.t
 
   it('collectLocalImages 与 resolveLocalImage 安全收集并去重本地图片引用', () => {
     const collected = collectLocalImages(
-      '![a](assets/a.png)\n![b](assets/a.png)\n![c](https://x.com/y.png)\n![d](assets/%E5%9B%BE.png)\n![e](../up.png)',
+      '![a](assets/a.png)\n![b](assets/a.png)\n![c](https://x.com/y.png)\n![d](assets/%E5%9B%BE.png)\n![e](../up.png)\n![f](../../../escape.png)',
       'vault/sub/doc.md'
     );
-    expect(collected.images).toHaveLength(2);
-    expect(collected.skipped).toEqual(['../up.png']);
+    expect(collected.images).toHaveLength(3);
+    expect(collected.skipped).toEqual(['../../../escape.png']);
     expect(collected.images[1]).toEqual({
       name: 'assets/图.png',
       wire: 'vault/sub/assets/图.png'
     });
+    expect(collected.images[2]).toEqual({
+      name: 'vault/up.png',
+      wire: 'vault/up.png'
+    });
 
     expect(resolveLocalImage('vault/sub/doc.md', '/assets/a.png')).toBeNull();
-    expect(resolveLocalImage('vault/doc.md', '../a.png')).toBeNull();
+    expect(resolveLocalImage('doc.md', '../a.png')).toBeNull();
+    expect(resolveLocalImage('vault/doc.md', '../../a.png')).toBeNull();
+    expect(resolveLocalImage('vault/doc.md', '../a.png')).toEqual({
+      name: 'a.png',
+      wire: 'a.png'
+    });
     expect(resolveLocalImage('vault/doc.md', '<assets/a.png?x=1#y>')?.name).toBe('assets/a.png');
 
     const refImages = collectLocalImages('![图示][r1]\n\n[r1]: assets/ref.png', 'vault/doc.md');

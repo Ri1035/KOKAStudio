@@ -1,6 +1,6 @@
 {
   "name": "koka-studio",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "type": "module",
   "description": "KOKAStudio：游戏节点构建 · 文档批注协作 · 轻小说创作 三合一本地优先桌面工作台",

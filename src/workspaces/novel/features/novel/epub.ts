@@ -346,9 +346,13 @@ export function buildEpubEntries(
     spineItems.push(`<itemref idref="toc-page"/>`)
   }
 
-  // 注册章节插图并生成分章 XHTML
+  // 注册章节插图（同时扫描 chapter.images 与正文内联 Markdown 图片）并生成分章 XHTML
   for (const chapter of chapters) {
     for (const src of chapter.images ?? []) registerAsset(src, false)
+    for (const match of chapter.text.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) {
+      const inlineSrc = (match[1] ?? '').trim()
+      if (inlineSrc) registerAsset(inlineSrc, false)
+    }
   }
 
   chapters.forEach((chapter, index) => {

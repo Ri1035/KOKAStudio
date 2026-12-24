@@ -2,6 +2,32 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.4 (2026-12-24)
+
+### 全面深度 Bug 审计根治、三工作台全功能联动自检、精品 README 与方案 3 正式发行
+- **全代码库深度审计并根治 8 项 P0/P1 核心 Bug（152 个前后端 Tauri IPC 命令 100% 校验对齐）**：
+  - **[P0 崩溃修复 — 游戏构建]** 修复 [fsAdapter.ts](src/workspaces/game/adapters/fsAdapter.ts) 中 `hydrateProjectAssets` 与 `stripEmbeddedDataUrlsForDisk` 未防御缺失 `blocks` 的 `groupNode` 导致桌面端打开随包游戏示例时报 `TypeError` 崩溃的问题，补齐数组防御与空 `blocks` / `ports` 自动规整；
+  - **[P0 示例与 Schema 对齐 — 游戏构建]** 重构 [generate-examples.mjs](scripts/generate-examples.mjs) 与随包 `examples/游戏构建-全功能示例/project.json`，全面对齐 `schema.ts`：修正外部数据表字段由旧误写 `externalFile` 为真实 `fileBinding.filePath`、修正非法 `category`/`status` 枚举、补齐图片块 `filename`/`description` 与 `groupNode` 完整节点结构，并新增 `RULE-01` 红线锁与跨画布传送门 `PORTAL-01` 实操实例（87 个随包文件全面刷新）；
+  - **[P0 巡检漏报修复 — Rust 维护引擎]** 升级 [maintenance.rs](crates/studio-core/src/maintenance.rs) 游戏构建健康巡检，完整识别标准 schema 的 `data.portalTarget.{canvasId,nodeId}`、`block.kind` 与 `block.fileBinding.filePath`（同时向下兼容旧别名）；
+  - **[P0 巡检误报根除 — Rust 维护引擎]** 升级 [maintenance.rs](crates/studio-core/src/maintenance.rs) 小说创作健康巡检 `parse_frontmatter_names_and_assets`，完整解析 YAML 多行 `aliases:` 列表及 `header:`/`flag:`/`emblem:`/`gallery:`/`avatars:` `- url:`，在真实随包 87 文件示例上达成 **0 断链、0 缺图、0 误报孤立附件**；
+  - **[P1 子目录导出缺图修复 — 文档批注]** 升级 [exportMd.ts](src/workspaces/doc/core/exportMd.ts) 的 `resolveLocalImage` 为父目录栈安全规范化算法：支持子目录文档（如 `修订档案/04-版本审校与冲突处理演练.md` 中的 `../assets/doc-workflow.svg`）合法回溯至工作区内父级资产，同时严格拦截越出工作区根目录的路径穿越；同步修正图文 ZIP 内的 Markdown 相对路径保留子目录层级；
+  - **[P1 导出裂图修复 — 文档批注]** 在 [docAssets.ts](src/workspaces/doc/core/docAssets.ts) 补齐 `decodeURIComponent` 修复中文与空格 URL 编码图片裂图；在 [DocWorkspace.tsx](src/workspaces/doc/DocWorkspace.tsx) 新增 `inlineLocalImagesForExport`，导出自包含 HTML 时自动内联本地图片为 Base64 `data:` URI，图文 ZIP 同步打包收集到的原始图片资产；
+  - **[P1 联动刷新修复 — 小说创作]** 为 [ChapterEventLinks.tsx](src/workspaces/novel/features/novel/components/ChapterEventLinks.tsx) 补充 `DATA_UPDATED_EVENT` 监听与 `entry.id` 依赖，解决新建事件或切换 Vault 后章节关联事件列表停留在旧缓存的问题；
+  - **[P1 导出漏图修复 — 小说创作]** 增强 [epub.ts](src/workspaces/novel/features/novel/epub.ts) 的 `buildEpubEntries`，打包章内插图时同步扫描章节正文 Markdown `![...](src)` 内联图片，防止未登记在 `chapter.images` 中的内联插图丢失。
+- **三工作台全功能与内部联动端到端自检**：
+  - 新增 [allWorkspacesEndToEnd.test.ts](tests/v24/allWorkspacesEndToEnd.test.ts)（4 项全链路端到端验证）与 Rust 真实随包示例零误报巡检测试，全面验证三大工作台核心编辑、内部联动（画布/传送门/红线锁/数据绑定/导出、阅读↔编辑↔批注双向跳转/图文导出、卷章↔事件/双链/EPUB/Word 导出）及底座主题/巡检/备份联动。
+- **原创品牌视觉横幅与 README 精品化升级**：
+  - 原创设计三原色高清 SVG 视觉横幅 [assets/banner.svg](assets/banner.svg)（`1280×360`，0 AI 水印，内置三工作台微缩 UI 线框示意图），并全面重构美化 [README.md](README.md)（首屏视觉、徽章矩阵、4 宫格亮点卡片、方案 3 离线/轻装下载表、三工作台图文全景、折叠式快捷键与 FAQ、87 文件示例导览与架构图）。
+- **彻底卸载旧版重装与正式桌面包交付（`opt-level = 3`，方案 3 纯离线零依赖，不内置 Typst 二进制）**：
+  - Windows NSIS 简体中文方案 3 纯离线安装包：**`296.46 MiB`**（`310,864,437` 字节，`release/KOKAStudio_v2.4_x64-setup.exe`，SHA-256: `00299A47291AF5B7D41B4C46E2A76F04437335F6FA7CA5784310A06216F9F00B`）；
+  - 单文件绿色主程序：**`30.18 MiB`**（`31,649,280` 字节，`release/KOKAStudio_v2.4.exe`，SHA-256: `2A8C118038A0B3B3F73B10200ECD1BB170E713F4D90ACA76BF5651857E8A3D46`）；
+  - 本机彻底静默卸载旧版 `KOKAStudio 2.3.0`（独立软件 `节点地图-KOKA 3.0.0` 完好保留）后全新重装 `KOKAStudio v2.4`，并同步发布 GitHub Release `v2.4`。
+
+### 测试与验证
+- 前端 Vitest：**141 文件 / 1,038 项单测全绿**；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust 桌面端 `cargo test --workspace`：**142 / 142 项单测全绿**（含真实随包示例零误报巡检与标准 schema 游戏巡检单测）；激活后端 `server/license-server`：**5 / 5 项集成测试全绿**；`cargo clippy --workspace --all-targets -- -D warnings`：**0 警告**。
+- 全项目测试总计 **1,185 / 1,185 全绿**；`npm run verify:clean` 合规校验通过（`v2.4`）；三大只读源仓库保持 **0 改动**；本机卸载重装实机启动核验注册表 `DisplayVersion: 2.4.0`、`examples/` 87 文件完整释放、无冗余 `typst.exe`、主窗口 `KOKAStudio v2.4` 及双本机网关实时返回 `200 OK`。
+
 ## v2.3 (2026-12-24)
 
 ### 文档批注深度还原、全实例示例重构与方案 3 纯离线零依赖分发

@@ -1688,7 +1688,7 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
   );
 
   const projectJson = {
-    version: '1.1',
+    version: '3.0',
     name: '全功能示例：星穹战术系统（可自由编辑/重置）',
     updatedAt: nowIso,
     activeCanvasId: 'c_combat',
@@ -1701,16 +1701,25 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
             id: 'grp_core',
             type: 'groupNode',
             position: { x: 24, y: 12 },
-            style: { width: 1020, height: 670 },
+            style: { width: 1020, height: 690 },
             data: {
+              shortId: 'GRP-01',
               title: '核心战斗循环与规则红线（分组框示例）',
-              color: 'indigo',
+              category: 'flow',
+              status: 'finalized',
+              blocks: [],
+              ports: [],
+              isGroup: true,
+              groupColor: '#6366f1',
+              updatedAt: nowIso,
+              locked: false,
             },
           },
           {
             id: 'n_flow_battle',
             type: 'gameNode',
-            position: { x: 56, y: 74 },
+            parentId: 'grp_core',
+            position: { x: 32, y: 62 },
             data: {
               shortId: 'FLOW-01',
               title: '战斗主循环与战术暂停',
@@ -1722,15 +1731,17 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
                   kind: 'markdown',
                   title: '全功能体验导览',
                   content:
-                    '- **跨画布引用**：点击 @DATA-01 可一键跳转至「02_核心数值表与外部同步」画布\n- **宽屏总表**：点击顶栏「总表」在统一视图编辑全项目数值表\n- **自由调宽侧栏**：拖动左侧「画布目录」边缘自由调宽（双击复位）\n- **图片块与嵌套表**：下方已演示本地矢量图与指令优先级表格',
+                    '- **跨画布引用**：点击 @DATA-01 可一键跳转至「02_核心数值表与外部同步」画布\n- **跨画布传送门**：点击右侧 @PORTAL-01 代理传送门卡片也可直达数值画布\n- **宽屏总表**：点击顶栏「总表」在统一视图编辑全项目数值表\n- **自由调宽侧栏**：拖动左侧「画布目录」边缘自由调宽（双击复位）\n- **图片块与嵌套表**：下方已演示本地矢量图与指令优先级表格',
                 },
                 {
                   id: 'b_img',
                   kind: 'image',
-                  title: '战斗循环流程图（本地 assets）',
+                  filename: 'battle-loop.svg',
                   src: 'assets/battle-loop.svg',
                   assetPath: 'assets/battle-loop.svg',
-                  caption: '随包本地矢量图：演示项目内图片块归档与渲染',
+                  description: '战斗循环流程图（随包本地矢量图：演示项目内图片块归档与渲染）',
+                  collapsed: false,
+                  previewSize: 'md',
                 },
                 {
                   id: 'b_queue',
@@ -1756,19 +1767,20 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
           {
             id: 'n_mech_dmg',
             type: 'gameNode',
-            position: { x: 560, y: 92 },
+            parentId: 'grp_core',
+            position: { x: 520, y: 68 },
             data: {
               shortId: 'MECH-01',
               title: '伤害公式与确定性仇恨',
               category: 'mechanic',
-              status: 'review',
+              status: 'finalized',
               blocks: [
                 {
                   id: 'b_dmg',
                   kind: 'markdown',
                   title: '严格乘法序与外部表引用',
                   content:
-                    '`final = base × skill_mult × terrain_mod × crit_mod`\n`mitigated = final × 100 / (100 + max(0, armor))`\n\n基础属性真源见 @DATA-01（支持直接同步 `tables/unit_stats.csv`），技能倍率表见 @DATA-02。',
+                    '`final = base × skill_mult × terrain_mod × crit_mod`\n`mitigated = final × 100 / (100 + max(0, armor))`\n\n基础属性真源见 @DATA-01（已双向绑定 `tables/unit_stats.csv`），技能倍率表见 @DATA-02。',
                 },
               ],
               ports: [],
@@ -1779,22 +1791,42 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
           {
             id: 'n_rule_ai',
             type: 'gameNode',
-            position: { x: 560, y: 376 },
+            parentId: 'grp_core',
+            position: { x: 520, y: 318 },
             data: {
               shortId: 'RULE-01',
               title: '策划验收红线与快照回滚',
-              category: 'system',
-              status: 'wip',
+              category: 'lore',
+              status: 'in_progress',
               blocks: [
                 {
                   id: 'b_rule',
                   kind: 'markdown',
                   title: '防误操作与历史快照',
                   content:
-                    '- 顶部可切换 **「红线删除锁」**，开启后重要锁定节点禁止误删\n- 在右侧 **「属性检查器」** 可查看反向引用（谁引用了本节点）\n- 在 **「游戏画布设置」** 可随时创建/回滚 `.snapshots/` 历史快照',
+                    '- 本节点已开启 **红线锁定**（防误删/防误覆写），可在属性检查器随时切换锁定态\n- 在右侧 **「属性检查器」** 可查看反向引用（谁引用了本节点）\n- 在顶栏 **「历史快照」** 可随时创建/回滚 `.snapshots/` 历史快照',
                 },
               ],
               ports: [],
+              updatedAt: nowIso,
+              locked: true,
+            },
+          },
+          {
+            id: 'n_portal_units',
+            type: 'gameNode',
+            position: { x: 1110, y: 92 },
+            data: {
+              shortId: 'PORTAL-01',
+              title: '传送门：单位属性真源',
+              category: 'data_table',
+              status: 'done',
+              blocks: [],
+              ports: [],
+              portalTarget: {
+                canvasId: 'c_data',
+                nodeId: 'n_data_units',
+              },
               updatedAt: nowIso,
               locked: false,
             },
@@ -1814,6 +1846,12 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
             target: 'n_rule_ai',
             label: '校验红线',
           },
+          {
+            id: 'e_dmg_portal',
+            source: 'n_mech_dmg',
+            target: 'n_portal_units',
+            label: '读取数值真源',
+          },
         ],
       },
       {
@@ -1827,7 +1865,7 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
             data: {
               shortId: 'DATA-01',
               title: '基础单位属性表（已绑定外部 CSV）',
-              category: 'data',
+              category: 'data_table',
               status: 'done',
               blocks: [
                 {
@@ -1842,8 +1880,8 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
                     ['U03', '潮汐祭司', '团队治疗', '490', '46', '18', '3.0'],
                     ['U04', '深渊骑士', '精英首领', '2400', '136', '42', '2.9'],
                   ],
-                  externalFile: {
-                    path: 'tables/unit_stats.csv',
+                  fileBinding: {
+                    filePath: 'tables/unit_stats.csv',
                     format: 'csv',
                   },
                 },
@@ -1860,7 +1898,7 @@ U04,深渊骑士,精英首领,2400,136,42,2.9
             data: {
               shortId: 'DATA-02',
               title: '技能倍率与冷却表',
-              category: 'data',
+              category: 'data_table',
               status: 'done',
               blocks: [
                 {

@@ -39,8 +39,13 @@ export function resolveRelativeDocAssetPath(
   rawSrc: string,
   activeRelPath: string | null
 ): string | null {
-  const cleaned = rawSrc.trim().replace(/^<|>$/g, '').split(/[?#]/)[0] ?? '';
+  let cleaned = rawSrc.trim().replace(/^<|>$/g, '').split(/[?#]/)[0] ?? '';
   if (!cleaned) return null;
+  try {
+    cleaned = decodeURIComponent(cleaned);
+  } catch {
+    // 非法百分比编码保持原样
+  }
   const normalizedSrc = cleaned.replace(/\\/g, '/');
   if (normalizedSrc.startsWith('/')) {
     return normalizedSrc.replace(/^\/+/, '');

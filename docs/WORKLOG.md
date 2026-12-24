@@ -4,6 +4,33 @@
 
 ---
 
+## 2026-12-24 — `v2.4` 全面深度 Bug 审计修复、三工作台联动全测、精品 README 与 GitHub Release 发行
+
+- **专项计划与全面审计**：
+  - 编写 [docs/V24-PLAN.md](V24-PLAN.md)，执行全项目自动化静态扫描（确认前后端 **152 个 Tauri IPC 命令 100% 匹配**、三大工作台全局键盘/粘贴监听全部受活跃门控隔离）并逐模块深审核心源码，实锤并彻底根治 **8 项 P0/P1 真 Bug**：
+    1. `src/workspaces/game/adapters/fsAdapter.ts`：补齐 `groupNode` 缺失 `blocks` 防御与规整，消除桌面端打开随包游戏示例时的 `TypeError` 崩溃；
+    2. `scripts/generate-examples.mjs` & `examples/游戏构建-全功能示例/project.json`：100% 对齐 `schema.ts`（修复 `fileBinding.filePath`、合法枚举、图片块字段、`groupNode` 完整数据、新增 `RULE-01` 红线锁与 `PORTAL-01` 跨画布传送门），重新生成 87 个随包文件；
+    3. `crates/studio-core/src/maintenance.rs`（游戏巡检）：完整兼容标准 `data.portalTarget.{canvasId,nodeId}`、`block.kind` 与 `block.fileBinding.filePath`；
+    4. `crates/studio-core/src/maintenance.rs`（小说巡检）：补齐 YAML 多行 `aliases:` 与多字段附件 URL 解析，真实随包 87 文件示例实现 **0 断链、0 缺图、0 误报孤立附件**；
+    5. `src/workspaces/doc/core/exportMd.ts` & `DocWorkspace.tsx`：支持子目录文档合法 `../assets/...` 父级回溯同时阻断越出工作区根目录的目录穿越，并修正图文 ZIP 内 Markdown 路径保留子目录层级；
+    6. `src/workspaces/doc/core/docAssets.ts` & `DocWorkspace.tsx`：补齐中文/空格 URL 解码，并在导出自包含 HTML / 图文 ZIP 时自动将本地图片内联为 Base64 `data:` URI 并同步打包原图；
+    7. `src/workspaces/novel/features/novel/components/ChapterEventLinks.tsx`：补充 `DATA_UPDATED_EVENT` 监听与 `entry.id` 依赖，修复新建事件或切换 Vault 后关联列表陈旧问题；
+    8. `src/workspaces/novel/features/novel/epub.ts`：同步扫描章节正文 Markdown 内联 `![...](src)` 图片并纳入 EPUB 资源清单，防止正文内联插图丢失。
+- **全功能端到端回归与品牌视觉升级**：
+  - 新增 `tests/v24/allWorkspacesEndToEnd.test.ts` 4 大端到端测试与 Rust 2 项巡检单测，同步更新 `tests/doc/exportAndWordCount.test.ts` 与 `tests/shell/v20ExamplesAndLinks.test.ts` 边界断言。
+  - 原创绘制 [assets/banner.svg](../assets/banner.svg) 品牌横幅（`1280×360`）并全面重构美化 [README.md](../README.md)。
+- **全量测试、正式打包、卸载重装实机验证与 GitHub Release**：
+  - `npm test`：**141 files / 1,038 tests passed**；`tsc --noEmit` & `npm run build`：0 errors。
+  - 桌面端 `cargo test --workspace`：**142 tests passed**；激活后端 `server/license-server` `cargo test`：**5 tests passed**；`cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**（合计 **1,185 / 1,185 全绿**）。
+  - `npm run verify:clean`：`v2.4` 合规校验通过；三大只读源仓库保持 `CLEAN`（0 改动）。
+  - `npm run tauri:build`（`opt-level = 3` 性能优先 + 方案 3 纯离线零依赖正式构建，不内置 Typst 引擎）：
+    - NSIS 简体中文纯离线安装包：`310,864,437` 字节（**`296.46 MiB`**，`release/KOKAStudio_v2.4_x64-setup.exe`，SHA-256: `00299A47291AF5B7D41B4C46E2A76F04437335F6FA7CA5784310A06216F9F00B`）
+    - 单文件绿色主程序：`31,649,280` 字节（**`30.18 MiB`**，`release/KOKAStudio_v2.4.exe`，SHA-256: `2A8C118038A0B3B3F73B10200ECD1BB170E713F4D90ACA76BF5651857E8A3D46`）
+    - 已清理 `release/KOKAStudio_v2.3*` 旧归档。
+  - 本机静默彻底卸载旧版 `KOKAStudio 2.3.0`（保留 `节点地图-KOKA 3.0.0`）→ 全新静默安装 `KOKAStudio_v2.4_x64-setup.exe /S` → 实机启动 `C:\Users\29969\AppData\Local\KOKAStudio\koka-studio.exe` 核验：`DisplayVersion: 2.4.0`、无冗余 `typst.exe`、`examples/` 87 文件与 `fileBinding` / `PORTAL-01` 完整落盘、原生窗口标题 `KOKAStudio v2.4`、双本机网关 `/api/v1/status` 实时返回 `200 OK`。
+
+---
+
 ## 2026-12-24 — `v2.3` 文档批注原型深度还原、全实例示例重构与方案 3 纯离线零依赖桌面交付
 
 - **专项计划与范围确认**：

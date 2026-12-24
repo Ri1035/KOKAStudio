@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { db } from '@/lib/db'
+import { DATA_UPDATED_EVENT } from '@/lib/data-events'
 import type { Event, WorldEntry } from '@/types'
 import { updateChapterEvents } from '@/features/novel/services'
 import { useEntityNavigate } from '@/components/layout/EntityNavigateContext'
@@ -32,17 +33,22 @@ export function ChapterEventLinks({
 
   useEffect(() => {
     let alive = true
-    void db.events
-      .filter((event) => !event.deleted)
-      .toArray()
-      .then((rows) => {
-        if (!alive) return
-        setEvents(rows.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN')))
-      })
+    const loadEvents = () => {
+      void db.events
+        .filter((event) => !event.deleted)
+        .toArray()
+        .then((rows) => {
+          if (!alive) return
+          setEvents(rows.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN')))
+        })
+    }
+    loadEvents()
+    window.addEventListener(DATA_UPDATED_EVENT, loadEvents)
     return () => {
       alive = false
+      window.removeEventListener(DATA_UPDATED_EVENT, loadEvents)
     }
-  }, [])
+  }, [entry.id])
 
   const selectedIds = entry.linkedEventIds ?? NO_EVENT_IDS
   const selected = useMemo(

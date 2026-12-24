@@ -342,10 +342,20 @@ fn audit_single_game_project(
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(node_id);
 
-            // 检查跨画布传送门指向
+            // 检查跨画布传送门指向（优先读取标准 GameNodeData.portalTarget，同时兼容旧字段）
             let portal_canvas = data
-                .get("portalTargetCanvasId")
+                .get("portalTarget")
+                .and_then(|v| v.get("canvasId"))
+                .or_else(|| data.get("portalTargetCanvasId"))
                 .or_else(|| data.get("targetCanvasId"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let portal_node = data
+                .get("portalTarget")
+                .and_then(|v| v.get("nodeId"))
+                .or_else(|| data.get("portalTargetNodeId"))
+                .or_else(|| data.get("targetNodeId"))
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
@@ -365,13 +375,7 @@ fn audit_single_game_project(
                         size_bytes: None,
                         reclaimable: false,
                     });
-                } else if let Some(target_nid) = data
-                    .get("portalTargetNodeId")
-                    .or_else(|| data.get("targetNodeId"))
-                    .and_then(|v| v.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
+                } else if let Some(target_nid) = portal_node {
                     let exists = canvas_nodes
                         .get(target_cid)
                         .map(|set| set.contains(target_nid))
@@ -400,10 +404,14 @@ fn audit_single_game_project(
                 }
             }
 
-            // 检查节点内容块：图片块与外部引擎数据表
+            // 检查节点内容块：图片块与外部引擎数据表（优先读取标准 ContentBlock.kind，同时兼容旧字段 type）
             if let Some(blocks) = data.get("blocks").and_then(|v| v.as_array()) {
                 for (idx, block) in blocks.iter().enumerate() {
-                    let btype = block.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                    let btype = block
+                        .get("kind")
+                        .or_else(|| block.get("type"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
                     if btype == "image" {
                         let candidate = block
                             .get("assetPath")
@@ -445,8 +453,14 @@ fn audit_single_game_project(
                         }
                     } else if btype == "table" || btype == "data_table" {
                         let binding = block
-                            .get("engineSync")
-                            .and_then(|v| v.get("filePath").or_else(|| v.get("bindingPath")))
+                            .get("fileBinding")
+                            .and_then(|v| v.get("filePath"))
+                            .or_else(|| {
+                                block
+                                    .get("engineSync")
+                                    .and_then(|v| v.get("filePath").or_else(|| v.get("bindingPath")))
+                            })
+                            .or_else(|| block.get("externalFile").and_then(|v| v.get("path")))
                             .or_else(|| block.get("externalFilePath"))
                             .or_else(|| block.get("bindingPath"))
                             .and_then(|v| v.as_str())
@@ -775,18 +789,83 @@ fn parse_frontmatter_names_and_assets(content: &str) -> (Vec<String>, Vec<String
     }
     let mut lines = trimmed.lines();
     let _first = lines.next();
+    let mut current_list_key: Option<String> = None;
+
     for line in lines {
-        if line.trim() == "---" {
+        let line_trim = line.trim();
+        if line_trim == "---" {
             break;
         }
+        if line_trim.is_empty() || line_trim.starts_with('#') {
+            continue;
+        }
+        let is_indented = line.starts_with(' ') || line.starts_with('\t');
+
+        if is_indented {
+            // 处理多行 YAML 列表项（如 aliases / gallery / avatars）
+            if let Some(active_key) = current_list_key.as_deref() {
+                if let Some(rest) = line_trim.strip_prefix('-') {
+                    let item = rest.trim();
+                    if active_key == "aliases" {
+                        let alias = item.trim_matches(|c| c == '"' || c == '\'').trim();
+                        if !alias.is_empty() {
+                            names.push(alias.to_string());
+                        }
+                        continue;
+                    }
+                    if matches!(active_key, "gallery" | "avatars" | "images") {
+                        if let Some((ik, iv)) = item.split_once(':') {
+                            let ik_lower = ik.trim().to_ascii_lowercase();
+                            let iv_clean = iv.trim().trim_matches(|c| c == '"' || c == '\'').trim();
+                            if matches!(ik_lower.as_str(), "url" | "src" | "path" | "image" | "file")
+                                && !iv_clean.is_empty()
+                                && !is_external_or_virtual_href(iv_clean)
+                            {
+                                assets.push(iv_clean.to_string());
+                            }
+                        } else {
+                            let clean = item.trim_matches(|c| c == '"' || c == '\'').trim();
+                            if !clean.is_empty() && !is_external_or_virtual_href(clean) {
+                                assets.push(clean.to_string());
+                            }
+                        }
+                        continue;
+                    }
+                } else if matches!(active_key, "gallery" | "avatars" | "images") {
+                    if let Some((ik, iv)) = line_trim.split_once(':') {
+                        let ik_lower = ik.trim().to_ascii_lowercase();
+                        let iv_clean = iv.trim().trim_matches(|c| c == '"' || c == '\'').trim();
+                        if matches!(ik_lower.as_str(), "url" | "src" | "path" | "image" | "file")
+                            && !iv_clean.is_empty()
+                            && !is_external_or_virtual_href(iv_clean)
+                        {
+                            assets.push(iv_clean.to_string());
+                        }
+                    }
+                    continue;
+                }
+            }
+            // 兜底提取任意嵌套行中的本地附件路径（如 gallery / avatars / custom blocks）
+            for m in asset_inline_ref_regex().find_iter(line_trim) {
+                let raw = m.as_str().trim_matches(|c| c == '"' || c == '\'');
+                if !is_external_or_virtual_href(raw) {
+                    assets.push(raw.to_string());
+                }
+            }
+            continue;
+        }
+
         let Some((k, v)) = line.split_once(':') else {
+            current_list_key = None;
             continue;
         };
         let key = k.trim().to_ascii_lowercase();
         let val = v.trim().trim_matches(|c| c == '"' || c == '\'').trim();
         if val.is_empty() {
+            current_list_key = Some(key);
             continue;
         }
+        current_list_key = None;
         match key.as_str() {
             "name" | "title" | "id" => names.push(val.to_string()),
             "aliases" => {
@@ -798,7 +877,19 @@ fn parse_frontmatter_names_and_assets(content: &str) -> (Vec<String>, Vec<String
                     }
                 }
             }
-            "avatar" | "cover" | "image" | "mapimage" | "map_image" | "portrait" | "banner"
+            "avatar"
+            | "cover"
+            | "image"
+            | "header"
+            | "header_image"
+            | "flag"
+            | "emblem"
+            | "mapimage"
+            | "map_image"
+            | "bg"
+            | "bg_image"
+            | "portrait"
+            | "banner"
                 if !is_external_or_virtual_href(val) =>
             {
                 assets.push(val.to_string());
@@ -1790,6 +1881,95 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("Zip Slip") || err.contains("越界") || err.contains("非法"));
         assert!(!root.join("escape.txt").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn bundled_examples_pass_health_audit_with_zero_false_positives() {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("应能定位仓库根目录");
+        let game_dir = repo_root.join("examples").join("游戏构建-全功能示例");
+        let doc_dir = repo_root.join("examples").join("文档批注-全功能示例");
+        let novel_dir = repo_root.join("examples").join("小说创作-全功能示例");
+        assert!(game_dir.is_dir() && doc_dir.is_dir() && novel_dir.is_dir());
+
+        let report = run_health_audit(&HealthAuditRequest {
+            game_dir: Some(game_dir.to_string_lossy().to_string()),
+            doc_dir: Some(doc_dir.to_string_lossy().to_string()),
+            novel_dir: Some(novel_dir.to_string_lossy().to_string()),
+        })
+        .unwrap();
+
+        assert_eq!(
+            report.total_issues, 0,
+            "随包三大全功能示例应保持 0 断链 0 缺图 0 误报孤立附件，实际检出: {:?}",
+            report.issues
+        );
+        assert_eq!(report.summaries.len(), 3);
+        assert!(report.summaries.iter().all(|s| s.scanned && s.file_count > 0));
+    }
+
+    #[test]
+    fn game_audit_detects_standard_schema_portal_image_and_file_binding_errors() {
+        let root = temp_dir("game_schema_audit");
+        fs::create_dir_all(&root).unwrap();
+        let proj = serde_json::json!({
+            "version": "3.0",
+            "name": "Schema校验",
+            "activeCanvasId": "c1",
+            "canvases": [{
+                "id": "c1",
+                "name": "主画布",
+                "nodes": [
+                    {
+                        "id": "n_portal",
+                        "type": "gameNode",
+                        "position": { "x": 0, "y": 0 },
+                        "data": {
+                            "shortId": "P-01",
+                            "title": "失效标准传送门",
+                            "category": "flow",
+                            "status": "draft",
+                            "blocks": [],
+                            "ports": [],
+                            "portalTarget": { "canvasId": "c_missing", "nodeId": "n_missing" }
+                        }
+                    },
+                    {
+                        "id": "n_assets",
+                        "type": "gameNode",
+                        "position": { "x": 100, "y": 0 },
+                        "data": {
+                            "shortId": "D-01",
+                            "title": "缺图与缺外部表节点",
+                            "category": "data_table",
+                            "status": "draft",
+                            "ports": [],
+                            "blocks": [
+                                { "id": "b1", "kind": "image", "filename": "x.png", "src": "", "assetPath": "assets/missing_schema.png", "description": "" },
+                                { "id": "b2", "kind": "table", "title": "表", "columns": ["a"], "rows": [], "fileBinding": { "filePath": "tables/missing_schema.csv", "format": "csv" } }
+                            ]
+                        }
+                    }
+                ],
+                "edges": []
+            }]
+        });
+        fs::write(root.join("project.json"), serde_json::to_string_pretty(&proj).unwrap()).unwrap();
+
+        let report = run_health_audit(&HealthAuditRequest {
+            game_dir: Some(root.to_string_lossy().to_string()),
+            doc_dir: None,
+            novel_dir: None,
+        })
+        .unwrap();
+
+        assert!(report.issues.iter().any(|i| i.category == "broken_portal"));
+        assert!(report.issues.iter().any(|i| i.category == "missing_image"));
+        assert!(report.issues.iter().any(|i| i.category == "missing_table"));
 
         let _ = fs::remove_dir_all(&root);
     }

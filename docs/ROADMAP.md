@@ -168,6 +168,12 @@
 - **全功能实操示例重构**：内置默认首屏指南与随包 `examples/文档批注-全功能示例/00-全功能交互手册.md` 均升级为「讲解 + 活体实例」一对一结构，完整囊括问题/分歧/回答/提示/兼容批注五类实例、多轮回复采纳、同词多次锚定、一键替换原文与无原文独立批注。
 - **方案 3 纯离线零依赖全量分发**：配置 `webviewInstallMode: { type: "offlineInstaller", silent: true }` 内置微软 WebView2 离线安装器，实现纯断网零依赖离线安装（并保留 `tauri:build:lite` 轻装构建选项；Typst 继续保留外部 CLI 按需调用以控制包体整洁）。
 
+### `v2.4` — 全面 Bug 深度审计修复、三工作台全功能自跑回归、精品 README 与正式发行重装（已交付）
+详细专项方案见 [docs/V24-PLAN.md](V24-PLAN.md)。
+- **8 项跨工作台 P0/P1 真 Bug 彻底根治**：修复游戏加载 `groupNode` 缺失 `blocks` 崩溃、随包游戏示例 Schema 错位（外部 CSV 绑定 `fileBinding`、合法分类/状态枚举、`ImageBlock`、新增跨画布传送门 `PORTAL-01`）、Rust 巡检引擎游戏漏报（`portalTarget`/`kind`/`fileBinding`）与小说多行 `aliases`/`gallery`/`header`/`flag` 误报、文档子目录 `../assets/` 打包与真·离线 HTML 图片自动内联及 URL 编码解码、小说章节关联事件实时刷新监听、以及 EPUB 3.0 正文内联图片注册。
+- **三工作台全功能与内部联动自跑验证**：新增 `tests/v24/allWorkspacesEndToEnd.test.ts` 与 Rust 随包 87 文件零误报健康巡检集成测试。
+- **门面美化与正式重装发行**：原创品牌三原色矢量横幅 `assets/banner.svg`、全面重塑 `README.md`，并在本机彻底卸载旧版后全新重装 `KOKAStudio v2.4` 实机验收与发布 GitHub Release。
+
 ### 后续预留（保持底层占位，待用户确认再启）
 - 跨工作台同 IP 联动（`ipLinkFeatureEnabled`）与商业化买断激活服务上线继续保留现有底层架构占位，当前专注三大工作台各自本地优先单机体验。
 

@@ -210,7 +210,7 @@ describe('KOKAStudio v2.0 随包全功能示例目录与三工作台内部联动
             blocks?: Array<{
               kind: string;
               assetPath?: string;
-              externalFile?: { path: string };
+              fileBinding?: { filePath: string; format: string };
             }>;
           };
         }>;
@@ -220,11 +220,11 @@ describe('KOKAStudio v2.0 随包全功能示例目录与三工作台内部联动
     expect(project.canvases.length).toBe(2);
     const allBlocks = project.canvases.flatMap(c => c.nodes.flatMap(n => n.data?.blocks ?? []));
     const imgBlock = allBlocks.find(b => b.kind === 'image');
-    const extTableBlock = allBlocks.find(b => b.kind === 'table' && b.externalFile);
+    const extTableBlock = allBlocks.find(b => b.kind === 'table' && b.fileBinding);
     expect(imgBlock?.assetPath).toBe('assets/battle-loop.svg');
     expect(fs.existsSync(path.join(gameDir, imgBlock!.assetPath!))).toBe(true);
-    expect(extTableBlock?.externalFile?.path).toBe('tables/unit_stats.csv');
-    expect(fs.existsSync(path.join(gameDir, extTableBlock!.externalFile!.path))).toBe(true);
+    expect(extTableBlock?.fileBinding?.filePath).toBe('tables/unit_stats.csv');
+    expect(fs.existsSync(path.join(gameDir, extTableBlock!.fileBinding!.filePath))).toBe(true);
     expect(fs.existsSync(path.join(gameDir, 'exports/01_战斗系统策划导出示范.md'))).toBe(true);
   });
 });

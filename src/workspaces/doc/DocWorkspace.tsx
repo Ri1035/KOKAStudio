@@ -57,7 +57,9 @@ import { resolveDocImageSrc } from './core/docAssets';
 import {
   buildAnnotatedHtml,
   buildZip,
+  collectLocalImages,
   placeholderImages,
+  resolveLocalImage,
   type AnnotatedHtmlTheme
 } from './core/exportMd';
 import { renderReadingMarkdown } from './core/markdownRender';
@@ -1351,59 +1353,118 @@ export const DocWorkspace: React.FC = () => {
       .catch((err) => showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error'));
   }, [activePath, content, saveExportOutput, showToast]);
 
+  const inlineLocalImagesForExport = useCallback(
+    async (
+      markdown: string
+    ): Promise<{
+      resolveSrc: (rawSrc: string) => string;
+      zipAssets: Array<{ name: string; data: Uint8Array }>;
+    }> => {
+      const { images } = collectLocalImages(markdown, activePath ?? 'document.md');
+      const dataUrlByWire = new Map<string, string>();
+      const zipAssets: Array<{ name: string; data: Uint8Array }> = [];
+
+      const blobToDataUrl = (blob: Blob) =>
+        new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error ?? new Error('读取图片失败'));
+          reader.readAsDataURL(blob);
+        });
+
+      for (const img of images) {
+        const resolved = resolveDocImageSrc(img.wire, rootDir, null);
+        if (!resolved) continue;
+        if (resolved.startsWith('data:')) {
+          dataUrlByWire.set(img.wire, resolved);
+          continue;
+        }
+        try {
+          const resp = await fetch(resolved);
+          if (!resp.ok) continue;
+          const blob = await resp.blob();
+          const buf = new Uint8Array(await blob.arrayBuffer());
+          zipAssets.push({ name: img.wire, data: buf });
+          const dataUrl = await blobToDataUrl(blob);
+          if (dataUrl) dataUrlByWire.set(img.wire, dataUrl);
+        } catch {
+          // 读取失败时保留原始解析地址，不阻断导出
+        }
+      }
+
+      return {
+        resolveSrc: (rawSrc: string) => {
+          const local = resolveLocalImage(activePath ?? 'document.md', rawSrc);
+          if (local && dataUrlByWire.has(local.wire)) {
+            return dataUrlByWire.get(local.wire)!;
+          }
+          return resolveDocImageSrc(rawSrc, rootDir, activePath);
+        },
+        zipAssets
+      };
+    },
+    [activePath, rootDir]
+  );
+
   const handleExportHtml = useCallback(
     (themeOverride?: AnnotatedHtmlTheme) => {
-      const base = activePath ? stripExt(activePath) : 'document';
-      const stripped = stripNoteBlocksForReading(content);
-      const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap, (src) =>
-        resolveDocImageSrc(src, rootDir, activePath)
-      );
-      const chosenTheme: AnnotatedHtmlTheme =
-        themeOverride ?? (useStudioStore.getState().colorMode === 'dark' ? 'dark' : 'light');
-      const html = buildAnnotatedHtml(base, bodyHtml, notes, { theme: chosenTheme });
-      const themeLabel =
-        chosenTheme === 'dark' ? '暗黑版' : chosenTheme === 'paper' ? '印刷纸张版' : '浅色版';
-      void saveExportOutput(
-        `${base}-annotated-${chosenTheme}.html`,
-        html,
-        'text/html;charset=utf-8',
-        'HTML 审稿文档',
-        'html'
-      )
-        .then((saved) => {
+      void (async () => {
+        try {
+          const base = activePath ? stripExt(activePath) : 'document';
+          const stripped = stripNoteBlocksForReading(content);
+          const { resolveSrc } = await inlineLocalImagesForExport(stripped.markdown);
+          const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap, resolveSrc);
+          const chosenTheme: AnnotatedHtmlTheme =
+            themeOverride ?? (useStudioStore.getState().colorMode === 'dark' ? 'dark' : 'light');
+          const html = buildAnnotatedHtml(base, bodyHtml, notes, { theme: chosenTheme });
+          const themeLabel =
+            chosenTheme === 'dark' ? '暗黑版' : chosenTheme === 'paper' ? '印刷纸张版' : '浅色版';
+          const saved = await saveExportOutput(
+            `${base}-annotated-${chosenTheme}.html`,
+            html,
+            'text/html;charset=utf-8',
+            'HTML 审稿文档',
+            'html'
+          );
           if (saved) showToast(`已导出自包含 HTML（${themeLabel}）：${saved}`, 'success');
-        })
-        .catch((err) => showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error'));
+        } catch (err) {
+          showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+        }
+      })();
     },
-    [activePath, content, isDesktop, notes, rootDir, saveExportOutput, showToast]
+    [activePath, content, inlineLocalImagesForExport, notes, saveExportOutput, showToast]
   );
 
   const handleExportZip = useCallback(() => {
-    const base = activePath ? stripExt(activePath) : 'document';
-    const stripped = stripNoteBlocksForReading(content);
-    const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap, (src) =>
-      resolveDocImageSrc(src, rootDir, activePath)
-    );
-    const chosenTheme: AnnotatedHtmlTheme =
-      useStudioStore.getState().colorMode === 'dark' ? 'dark' : 'light';
-    const html = buildAnnotatedHtml(base, bodyHtml, notes, { theme: chosenTheme });
-    const encoder = new TextEncoder();
-    const zipBytes = buildZip([
-      { name: `${base}.md`, data: encoder.encode(content) },
-      { name: `${base}-annotated.html`, data: encoder.encode(html) }
-    ]);
-    void saveExportOutput(
-      `${base}-bundle.zip`,
-      zipBytes,
-      'application/zip',
-      '归档压缩包',
-      'zip'
-    )
-      .then((saved) => {
-        if (saved) showToast(`已导出归档包：${saved}`, 'success');
-      })
-      .catch((err) => showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error'));
-  }, [activePath, content, isDesktop, notes, rootDir, saveExportOutput, showToast]);
+    void (async () => {
+      try {
+        const base = activePath ? stripExt(activePath) : 'document';
+        const stripped = stripNoteBlocksForReading(content);
+        const { resolveSrc, zipAssets } = await inlineLocalImagesForExport(stripped.markdown);
+        const bodyHtml = renderReadingMarkdown(stripped.markdown, stripped.lineMap, resolveSrc);
+        const chosenTheme: AnnotatedHtmlTheme =
+          useStudioStore.getState().colorMode === 'dark' ? 'dark' : 'light';
+        const html = buildAnnotatedHtml(base, bodyHtml, notes, { theme: chosenTheme });
+        const encoder = new TextEncoder();
+        const mdZipPath = activePath ? activePath.replace(/\\/g, '/') : `${base}.md`;
+        const zipBytes = buildZip([
+          { name: mdZipPath, data: encoder.encode(content) },
+          { name: `${base}-annotated.html`, data: encoder.encode(html) },
+          ...zipAssets
+        ]);
+        const saved = await saveExportOutput(
+          `${base}-bundle.zip`,
+          zipBytes,
+          'application/zip',
+          '归档压缩包',
+          'zip'
+        );
+        if (saved) showToast(`已导出图文归档包：${saved}`, 'success');
+      } catch (err) {
+        showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+      }
+    })();
+  }, [activePath, content, inlineLocalImagesForExport, notes, saveExportOutput, showToast]);
 
   // 文件树 CRUD 操作
   const handleToggleFavorite = useCallback(
