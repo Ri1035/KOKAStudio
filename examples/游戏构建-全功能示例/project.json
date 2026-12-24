@@ -1,0 +1,346 @@
+{
+  "version": "1.1",
+  "name": "全功能示例：星穹战术系统（可自由编辑/重置）",
+  "updatedAt": "2026-12-24T00:00:00.000Z",
+  "activeCanvasId": "c_combat",
+  "canvases": [
+    {
+      "id": "c_combat",
+      "name": "01_战斗系统与核心红线",
+      "nodes": [
+        {
+          "id": "grp_core",
+          "type": "groupNode",
+          "position": {
+            "x": 24,
+            "y": 12
+          },
+          "style": {
+            "width": 1020,
+            "height": 670
+          },
+          "data": {
+            "title": "核心战斗循环与规则红线（分组框示例）",
+            "color": "indigo"
+          }
+        },
+        {
+          "id": "n_flow_battle",
+          "type": "gameNode",
+          "position": {
+            "x": 56,
+            "y": 74
+          },
+          "data": {
+            "shortId": "FLOW-01",
+            "title": "战斗主循环与战术暂停",
+            "category": "flow",
+            "status": "done",
+            "blocks": [
+              {
+                "id": "b_guide",
+                "kind": "markdown",
+                "title": "全功能体验导览",
+                "content": "- **跨画布引用**：点击 @DATA-01 可一键跳转至「02_核心数值表与外部同步」画布\n- **宽屏总表**：点击顶栏「总表」在统一视图编辑全项目数值表\n- **自由调宽侧栏**：拖动左侧「画布目录」边缘自由调宽（双击复位）\n- **图片块与嵌套表**：下方已演示本地矢量图与指令优先级表格"
+              },
+              {
+                "id": "b_img",
+                "kind": "image",
+                "title": "战斗循环流程图（本地 assets）",
+                "src": "assets/battle-loop.svg",
+                "assetPath": "assets/battle-loop.svg",
+                "caption": "随包本地矢量图：演示项目内图片块归档与渲染"
+              },
+              {
+                "id": "b_queue",
+                "kind": "table",
+                "title": "指令优先级队列 (6 指令)",
+                "columns": [
+                  "指令",
+                  "优先级",
+                  "语义"
+                ],
+                "columnTypes": [
+                  "text",
+                  "number",
+                  "text"
+                ],
+                "rows": [
+                  [
+                    "RETREAT",
+                    "60",
+                    "撤到指定位置（最高）"
+                  ],
+                  [
+                    "FOCUS",
+                    "50",
+                    "集火目标 / 治疗队友"
+                  ],
+                  [
+                    "SKILL",
+                    "40",
+                    "施放白名单技能"
+                  ],
+                  [
+                    "ATTACK",
+                    "30",
+                    "攻击目标敌人"
+                  ],
+                  [
+                    "HOLD",
+                    "20",
+                    "原地驻守"
+                  ],
+                  [
+                    "MOVE",
+                    "10",
+                    "普通移动"
+                  ]
+                ]
+              }
+            ],
+            "ports": [
+              {
+                "id": "p_pause",
+                "side": "out",
+                "label": "状态流转"
+              }
+            ],
+            "updatedAt": "2026-12-24T00:00:00.000Z",
+            "locked": false
+          }
+        },
+        {
+          "id": "n_mech_dmg",
+          "type": "gameNode",
+          "position": {
+            "x": 560,
+            "y": 92
+          },
+          "data": {
+            "shortId": "MECH-01",
+            "title": "伤害公式与确定性仇恨",
+            "category": "mechanic",
+            "status": "review",
+            "blocks": [
+              {
+                "id": "b_dmg",
+                "kind": "markdown",
+                "title": "严格乘法序与外部表引用",
+                "content": "`final = base × skill_mult × terrain_mod × crit_mod`\n`mitigated = final × 100 / (100 + max(0, armor))`\n\n基础属性真源见 @DATA-01（支持直接同步 `tables/unit_stats.csv`），技能倍率表见 @DATA-02。"
+              }
+            ],
+            "ports": [],
+            "updatedAt": "2026-12-24T00:00:00.000Z",
+            "locked": false
+          }
+        },
+        {
+          "id": "n_rule_ai",
+          "type": "gameNode",
+          "position": {
+            "x": 560,
+            "y": 376
+          },
+          "data": {
+            "shortId": "RULE-01",
+            "title": "策划验收红线与快照回滚",
+            "category": "system",
+            "status": "wip",
+            "blocks": [
+              {
+                "id": "b_rule",
+                "kind": "markdown",
+                "title": "防误操作与历史快照",
+                "content": "- 顶部可切换 **「红线删除锁」**，开启后重要锁定节点禁止误删\n- 在右侧 **「属性检查器」** 可查看反向引用（谁引用了本节点）\n- 在 **「游戏画布设置」** 可随时创建/回滚 `.snapshots/` 历史快照"
+              }
+            ],
+            "ports": [],
+            "updatedAt": "2026-12-24T00:00:00.000Z",
+            "locked": false
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_flow_dmg",
+          "source": "n_flow_battle",
+          "target": "n_mech_dmg",
+          "label": "触发攻击结算",
+          "animated": true
+        },
+        {
+          "id": "e_dmg_rule",
+          "source": "n_mech_dmg",
+          "target": "n_rule_ai",
+          "label": "校验红线"
+        }
+      ]
+    },
+    {
+      "id": "c_data",
+      "name": "02_核心数值表与外部同步",
+      "nodes": [
+        {
+          "id": "n_data_units",
+          "type": "gameNode",
+          "position": {
+            "x": 80,
+            "y": 80
+          },
+          "data": {
+            "shortId": "DATA-01",
+            "title": "基础单位属性表（已绑定外部 CSV）",
+            "category": "data",
+            "status": "done",
+            "blocks": [
+              {
+                "id": "b_units",
+                "kind": "table",
+                "title": "单位基础数值 (tables/unit_stats.csv)",
+                "columns": [
+                  "unit_id",
+                  "name",
+                  "role",
+                  "hp",
+                  "atk",
+                  "armor",
+                  "move_speed"
+                ],
+                "columnTypes": [
+                  "text",
+                  "text",
+                  "text",
+                  "number",
+                  "number",
+                  "number",
+                  "number"
+                ],
+                "rows": [
+                  [
+                    "U01",
+                    "王庭盾卫",
+                    "前排承伤",
+                    "860",
+                    "52",
+                    "48",
+                    "2.6"
+                  ],
+                  [
+                    "U02",
+                    "星语弓手",
+                    "远程输出",
+                    "420",
+                    "98",
+                    "14",
+                    "3.4"
+                  ],
+                  [
+                    "U03",
+                    "潮汐祭司",
+                    "团队治疗",
+                    "490",
+                    "46",
+                    "18",
+                    "3.0"
+                  ],
+                  [
+                    "U04",
+                    "深渊骑士",
+                    "精英首领",
+                    "2400",
+                    "136",
+                    "42",
+                    "2.9"
+                  ]
+                ],
+                "externalFile": {
+                  "path": "tables/unit_stats.csv",
+                  "format": "csv"
+                }
+              }
+            ],
+            "ports": [],
+            "updatedAt": "2026-12-24T00:00:00.000Z",
+            "locked": false
+          }
+        },
+        {
+          "id": "n_data_skills",
+          "type": "gameNode",
+          "position": {
+            "x": 640,
+            "y": 80
+          },
+          "data": {
+            "shortId": "DATA-02",
+            "title": "技能倍率与冷却表",
+            "category": "data",
+            "status": "done",
+            "blocks": [
+              {
+                "id": "b_skills",
+                "kind": "table",
+                "title": "主动技能参数表",
+                "columns": [
+                  "技能ID",
+                  "名称",
+                  "倍率",
+                  "冷却(秒)",
+                  "备注"
+                ],
+                "columnTypes": [
+                  "text",
+                  "text",
+                  "number",
+                  "number",
+                  "text"
+                ],
+                "rows": [
+                  [
+                    "SK-01",
+                    "铁壁嘲讽",
+                    "0.8",
+                    "12",
+                    "全范围强制仇恨 3 秒"
+                  ],
+                  [
+                    "SK-02",
+                    "星落连射",
+                    "2.35",
+                    "9",
+                    "对低甲目标暴击率 +20%"
+                  ],
+                  [
+                    "SK-03",
+                    "潮汐祈愿",
+                    "1.6",
+                    "14",
+                    "恢复范围内友军生命"
+                  ]
+                ]
+              },
+              {
+                "id": "b_ref_back",
+                "kind": "markdown",
+                "title": "调用方回溯",
+                "content": "本表被主循环 @FLOW-01 与伤害模块 @MECH-01 引用，选中节点可在检查器查看全部反向引用。"
+              }
+            ],
+            "ports": [],
+            "updatedAt": "2026-12-24T00:00:00.000Z",
+            "locked": false
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_units_skills",
+          "source": "n_data_units",
+          "target": "n_data_skills",
+          "label": "技能挂接单位"
+        }
+      ]
+    }
+  ]
+}

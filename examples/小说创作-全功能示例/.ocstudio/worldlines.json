@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "worldlines": [
+    {
+      "id": "main",
+      "name": "主线",
+      "kind": "main",
+      "color": "var(--oc-accent-1)",
+      "parentId": null,
+      "direction": "forward",
+      "order": 0
+    },
+    {
+      "id": "paper-good",
+      "name": "向好·名字被记住",
+      "kind": "good",
+      "color": "var(--oc-accent-3)",
+      "parentId": "main",
+      "direction": "forward",
+      "order": 1,
+      "mergeIntoId": "main"
+    },
+    {
+      "id": "paper-bad",
+      "name": "崩坏·唯一底稿",
+      "kind": "bad",
+      "color": "var(--oc-accent-4)",
+      "parentId": "main",
+      "direction": "forward",
+      "order": 2
+    },
+    {
+      "id": "paper-parallel",
+      "name": "平行·不熄灯的港",
+      "kind": "parallel",
+      "color": "var(--oc-accent-2)",
+      "parentId": "main",
+      "direction": "forward",
+      "order": 3,
+      "mergeIntoId": "main"
+    },
+    {
+      "id": "paper-reverse",
+      "name": "逆流·向昨日退去",
+      "kind": "reverse",
+      "color": "var(--oc-accent-5)",
+      "parentId": "main",
+      "direction": "reverse",
+      "order": 4
+    }
+  ]
+}

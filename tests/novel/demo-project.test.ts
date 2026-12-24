@@ -91,6 +91,23 @@ vi.mock('@/features/novel/services', () => ({
   createNovelChapter: vi.fn(async (parentId: number | null, title: string) => h.add('worldEntries', { title, category: '小说', parentId, order: h.rows.worldEntries.length + 1 })),
   updateNovelMeta: vi.fn(async (id: number, data: Patch) => h.update('worldEntries', id, data)),
   updateChapterOutline: vi.fn(async (id: number, chapterOutline: string) => h.update('worldEntries', id, { chapterOutline })),
+  updateChapterEvents: vi.fn(async (id: number, linkedEventIds: number[]) => h.update('worldEntries', id, { linkedEventIds })),
+}))
+vi.mock('@/features/map/services', () => ({
+  createNamedMap: vi.fn(async (name: string) => {
+    const id = h.add('worldEntries', { title: name, category: '地图', parentId: null, order: h.rows.worldEntries.length + 1 })
+    return { id, name }
+  }),
+  setMapBackground: vi.fn(async (id: number, mapImage: string | null, size?: { width: number; height: number }) =>
+    h.update('worldEntries', id, { mapImage, mapWidth: size?.width, mapHeight: size?.height }),
+  ),
+  setMapAnnotations: vi.fn(async (id: number, mapAnnotations: string | undefined) =>
+    h.update('worldEntries', id, { mapAnnotations }),
+  ),
+  setAnchor: vi.fn(async (kind: 'country' | 'event' | 'worldEntry', id: number, mapPosition: unknown, mapId?: string) => {
+    const tableName: TableName = kind === 'country' ? 'countries' : kind === 'event' ? 'events' : 'worldEntries'
+    h.update(tableName, id, { mapPosition, mapId })
+  }),
 }))
 vi.mock('@/features/inspirations/store', () => ({
   createInspiration: vi.fn(async () => {
@@ -164,12 +181,12 @@ describe('纸上港安装数据足迹', () => {
     const board = await installDemoProject()
     expect(h.rows.characters).toHaveLength(5)
     expect(h.rows.events).toHaveLength(11)
-    expect(h.rows.countries).toHaveLength(1)
+    expect(h.rows.countries).toHaveLength(2)
     expect(h.rows.countries[0].flagUrl).toMatch(/^data:image\/png;base64,/)
     expect(h.rows.countries[0].headerUrl).toMatch(/^data:image\/png;base64,/)
     expect(h.rows.tags).toHaveLength(6)
     expect(h.rows.periods).toHaveLength(3)
-    expect(h.rows.worldEntries).toHaveLength(20)
+    expect(h.rows.worldEntries).toHaveLength(21)
     expect(h.inspirations).toHaveLength(2)
     expect(h.inspirations.every((item) => item.title !== '' && item.content.includes('"type":"doc"'))).toBe(true)
     expect(board.name).toBe(DEMO_MAIN_BOARD_NAME)
@@ -218,7 +235,8 @@ describe('纸上港安装数据足迹', () => {
     }
     expect(h.rows.events.map((event) => (event.narrative as { order: number }).order).sort((a, b) => a - b)).toEqual(Array.from({ length: 11 }, (_, index) => index + 1))
     expect(h.rows.events.every((event) => event.headerUrl !== undefined && (event.images as unknown[]).length === 1)).toBe(true)
-    expect(h.rows.worldEntries.filter((row) => row.category !== '小说').every((entry) => entry.cover !== undefined && Object.keys(entry.custom as object).length > 0)).toBe(true)
+    expect(h.rows.worldEntries.filter((row) => row.category !== '小说' && row.category !== '地图').every((entry) => entry.cover !== undefined && Object.keys(entry.custom as object).length > 0)).toBe(true)
+    expect(h.rows.worldEntries.some((row) => row.category === '地图' && typeof row.mapImage === 'string')).toBe(true)
     expect(JSON.stringify(h.rows)).not.toContain('data:image/svg+xml')
     expect(JSON.stringify(h.rows)).not.toContain('blob:')
 

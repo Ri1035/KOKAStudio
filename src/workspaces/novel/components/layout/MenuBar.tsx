@@ -11,8 +11,10 @@ import { useProjectMeta } from '@/features/project'
 import { InspirationQuickNote } from '@/features/inspirations'
 import { useSettings } from '@/lib/settings'
 import { useVault } from '@/lib/vault/vault-provider'
-import { isTauri } from '@/lib/env'
 import { installDemoProject } from '@/features/canvas-index/demo-project'
+import { clearWorkspaceCanvasBoards } from '@/features/canvas-index/storage'
+import { hashWorkspaceRoot } from '@/features/canvas-index/board-model'
+import { loadWorldlines } from '@/features/worldlines/store'
 import { MenuBarSearch } from './MenuBarSearch'
 import { MenuBarMenus } from './MenuBarMenus'
 
@@ -27,28 +29,54 @@ export function MenuBar() {
   const [guideOpen, setGuideOpen] = useState(false)
   const [loadingDemo, setLoadingDemo] = useState(false)
 
-  const handleLoadNovelDemo = () => {
+  const handleLoadNovelDemo = (forceReset = false) => {
     if (loadingDemo) return
     setLoadingDemo(true)
     void (async () => {
-      let demo: { path: string; fresh: boolean } | null = null
-      if (isTauri()) {
-        try {
-          demo = await invoke<{ path: string; fresh: boolean }>('create_demo_vault')
-        } catch {
-          demo = null
-        }
-      }
-      if (demo) await vault.openFolder(demo.path, { announce: false, report: false })
-      const installed = await installDemoProject()
-      if (demo && installed) {
-        const reloaded = await vault.rescan(demo.path)
-        if (reloaded.status !== 'reloaded') {
-          throw new Error(
-            reloaded.status === 'failed'
-              ? reloaded.error
-              : '示例已写入，但当前界面刷新被未保存的改动拦截',
+      try {
+        const bundled = await invoke<{
+          workspaceId?: string
+          path?: string
+          sourcePath?: string
+          copied?: boolean
+        }>('core_install_bundled_example', { workspaceId: 'novel', forceReset })
+        if (
+          bundled?.workspaceId === 'novel' &&
+          typeof bundled.path === 'string' &&
+          typeof bundled.sourcePath === 'string' &&
+          bundled.sourcePath.length > 0
+        ) {
+          if (forceReset) {
+            await clearWorkspaceCanvasBoards(hashWorkspaceRoot(bundled.path))
+          }
+          await vault.openFolder(bundled.path, { announce: false, report: false })
+          await loadWorldlines(true)
+          setGuideOpen(false)
+          toast.success(
+            forceReset
+              ? '已重置并载入随包全功能示例《纸上港编年史》'
+              : '已打开随包全功能示例《纸上港编年史》',
+            { description: bundled.path },
           )
+          return
+        }
+      } catch {
+        // 若当前环境未找到随包示例目录，回退至桌面端本地示例目录生成
+      }
+
+      const demo = await invoke<{ path: string; fresh: boolean }>('create_demo_vault')
+      await vault.openFolder(demo.path, { announce: false, report: false })
+      if (demo.fresh) {
+        const installed = await installDemoProject()
+        if (installed) {
+          const reloaded = await vault.rescan(demo.path)
+          if (reloaded.status !== 'reloaded') {
+            throw new Error(
+              reloaded.status === 'failed'
+                ? reloaded.error
+                : '示例已写入，但当前界面刷新被未保存的改动拦截',
+            )
+          }
         }
       }
       setGuideOpen(false)
@@ -126,7 +154,8 @@ export function MenuBar() {
         workspaceId="novel"
         open={guideOpen}
         onClose={() => setGuideOpen(false)}
-        onLoadDemo={handleLoadNovelDemo}
+        onLoadDemo={() => handleLoadNovelDemo(false)}
+        onResetDemo={() => handleLoadNovelDemo(true)}
         loadingDemo={loadingDemo}
       />
     </>

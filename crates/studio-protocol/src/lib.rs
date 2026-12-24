@@ -87,6 +87,27 @@ pub struct StudioStoragePathsInfo {
     pub is_custom_novel: bool,
 }
 
+/// 随软件安装包分发的内置全功能示例目录信息。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BundledExamplesInfo {
+    pub examples_dir: String,
+    pub game_dir: String,
+    pub doc_dir: String,
+    pub novel_dir: String,
+    pub available: bool,
+}
+
+/// 将随包示例克隆/准备到本地可写工作目录后的回执。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledExampleResult {
+    pub workspace_id: String,
+    pub path: String,
+    pub source_path: String,
+    pub copied: bool,
+}
+
 /// 前端设置面板展示的离线买断授权状态。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

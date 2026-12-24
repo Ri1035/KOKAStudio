@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   Background,
   Controls,
@@ -2001,8 +2002,44 @@ const CanvasWorkspace: React.FC = () => {
           onClose={() => setGuideOpen(false)}
           onLoadDemo={() => {
             setGuideOpen(false);
-            handleRequestResetTemplate('showcase', '引导示例：王国与恶魔');
+            if (!fsAdapter.isDesktop()) {
+              handleRequestResetTemplate('showcase', '引导示例：王国与恶魔');
+              return;
+            }
+            void invoke<{ path: string; copied: boolean }>('core_install_bundled_example', {
+              workspaceId: 'game',
+              forceReset: false
+            })
+              .then(async res => {
+                await handleSwitchRecentProject(res.path);
+                showToast(
+                  res.copied
+                    ? `已安装并打开随包全功能示例：${res.path}`
+                    : `已打开本地全功能示例：${res.path}`
+                );
+              })
+              .catch(() => {
+                handleRequestResetTemplate('showcase', '引导示例：王国与恶魔');
+              });
           }}
+          onResetDemo={
+            fsAdapter.isDesktop()
+              ? () => {
+                  setGuideOpen(false);
+                  void invoke<{ path: string }>('core_install_bundled_example', {
+                    workspaceId: 'game',
+                    forceReset: true
+                  })
+                    .then(async res => {
+                      await handleSwitchRecentProject(res.path);
+                      showToast(`已重置为随包全新示例：${res.path}`);
+                    })
+                    .catch(err => {
+                      showToast(`重置随包示例失败：${String(err)}`);
+                    });
+                }
+              : undefined
+          }
         />
 
         {toast && (

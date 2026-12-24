@@ -2,6 +2,38 @@
 
 版本号严格采用两段格式（逢 10 进 1）：`v1.0` → `v1.1` → … → `v1.9` → `v2.0`。
 
+## v2.0 (2026-12-24)
+
+### 随软件分发全功能示例包 · 三工作台内部联动根治 · 小说纯桌面端整合 · 精品 README
+- **确认事项处理与旧版清理**：
+  - 保留本机独立软件 `节点地图-KOKA 3.0.0`（未改动）；彻底删除遗留目录 `release/KOKAStudio 小说示例` 与 `release/KOKAStudio_v1.9*` 旧版归档。
+- **随软件分发一起走的独立全功能示例目录（`examples/`，共 87 个文件）**：
+  - 通过 Tauri v2 `bundle.resources`（`"../examples/": "examples/"`）保留完整嵌套子目录树（含 `.ocstudio/` 隐藏目录）随安装包释放至 `<安装目录>\examples\`，并提供确定性生成脚本 [scripts/generate-examples.mjs](scripts/generate-examples.mjs)。
+  - **文档批注全功能示例（`examples/文档批注-全功能示例/`）**：5 篇多层级示例（`00-全功能交互手册.md`、`01-策划案深度审稿实战.md`、`02-排版公式与图表压测.md`、`03-学术论文Typst实战.typ`、`修订档案/04-版本审校与冲突处理演练.md`）+ 2 张原创本地矢量配图 `assets/{doc-workflow,studio-arch}.svg`，覆盖五色批注、同词多次锚定、无原文独立批注、替换原文、三态连线、三档分块、KaTeX 公式、GFM 表格、任务清单、本地配图与 Typst 排版全能力。
+  - **小说创作全功能示例（`examples/小说创作-全功能示例/`）**：完整原生磁盘 Vault《纸上港编年史》（75 文件），涵盖 2 国家（澜屿联邦、北汐盟港）、5 角色、11 事件、6 分类设定词条、1 张交互世界地图（高清矢量底图 + 国界与航线政治标注 + 10 个跨实体地图锚点）、1 书 3 卷 10 章长篇小说（全量绑定 `linked_events` 关联事件与正文 `[[内链]]`）、3 历史纪元、6 彩色标签、5 条世界线、2 块便携自由构思画布（`.ocstudio/canvases.json`）、灵感便签、14 天写作进度及 26 张原创矢量插图。
+  - **游戏构建全功能示例（`examples/游戏构建-全功能示例/`）**：双画布 `project.json` + 双向绑定 CSV 数值表 `tables/unit_stats.csv` + 本地流程图 `assets/battle-loop.svg` + 策划导出稿 `exports/01_战斗系统策划导出示范.md`。
+  - Rust 底座新增 `core_get_bundled_examples_info`、`core_install_bundled_example`、`core_open_bundled_examples_dir`，三工作台指南弹窗、文件菜单与主设置「存储与崩溃保护」全接入随包示例一键克隆可写副本、重置示例与系统目录浏览。
+- **深度排查并修复三大工作台核心 Bug 与内部联动缺陷**：
+  - **【P0 · 小说桌面端本地图片与地图底图权限缺失】**：在 [crates/novel-engine/src/vault.rs](crates/novel-engine/src/vault.rs)、[crates/novel-engine/src/window_fx.rs](crates/novel-engine/src/window_fx.rs) 与 [src-tauri/src/lib.rs](src-tauri/src/lib.rs) 中统一接入 `app.asset_protocol_scope().allow_directory(..., true)`，根治桌面端打开本地 Vault 时头像、封面、图库与地图底图 403 裂图问题；同步在 [map/services.ts](src/workspaces/novel/features/map/services.ts) 放行 `.svg` 矢量地图底图。
+  - **【P0 · 文档批注本地相对路径配图裂图】**：新建 [docAssets.ts](src/workspaces/doc/core/docAssets.ts)，升级 [markdownRender.ts](src/workspaces/doc/core/markdownRender.ts)、[DocReadingView.tsx](src/workspaces/doc/components/DocReadingView.tsx) 与 [DocRichEditor.tsx](src/workspaces/doc/components/DocRichEditor.tsx)（注册原生轻量 `DocImage` Tiptap 节点），实现阅读态与编辑态本地相对路径配图（含子目录 `../assets/`）无损渲染且回写源码零污染。
+  - **【P1 · 小说内部双向联动全打通】**：
+    - [ReferenceCenter.tsx](src/workspaces/novel/features/references/ReferenceCenter.tsx)：补齐角色 `countryId`/`relatedCharacters`/`relatedNotes` 与世界观词条 `relations`/`references` 的结构化引用；
+    - [ChapterEventLinks.tsx](src/workspaces/novel/features/novel/components/ChapterEventLinks.tsx)：升级章节顶部关联事件胶囊为可点击直达事件详情的交互按钮；
+    - [storage.ts](src/workspaces/novel/features/canvas-index/storage.ts) & [CanvasIndexView.tsx](src/workspaces/novel/features/canvas-index/CanvasIndexView.tsx)：支持从磁盘 `.ocstudio/canvases.json` 按实体名动态绑定当前会话 ID 自动导入自由画布，并在切换笔记库（`vaultRoot` 变化）时自动重载新库画布；
+    - [AppShell.tsx](src/workspaces/novel/components/layout/AppShell.tsx)：换库与重载时强制 `loadWorldlines(true)`、`loadInfoGroups(true)`，彻底消除残留旧库状态。
+- **小说工作台全面移除 Web 端预览分支并整合至纯桌面端**：
+  - 彻底移除 [AppShell.tsx](src/workspaces/novel/components/layout/AppShell.tsx) 中的 `DevMockBadge`（`DEV · Mock`）、[VaultGate.tsx](src/workspaces/novel/features/vault/components/VaultGate.tsx) 中的浏览器自动播种与无落盘 `demoBypass` 假演示模式、[CanvasIndexView.tsx](src/workspaces/novel/features/canvas-index/CanvasIndexView.tsx) 中的 `key === 'mock'` 分支及 [AgentTab.tsx](src/workspaces/novel/components/settings/tabs/AgentTab.tsx) / [AnimationBlock.tsx](src/workspaces/novel/components/shared/template-blocks/AnimationBlock.tsx) 中的 Web 预览提示；[MenuBar.tsx](src/workspaces/novel/components/layout/MenuBar.tsx) 与 [MenuBarMenus.tsx](src/workspaces/novel/components/layout/MenuBarMenus.tsx) 统一纯桌面端直连随包全功能示例。
+- **全面美化 [README.md](README.md) 与演进规划**：
+  - 升级项目横幅、状态徽章、三工作台能力全景表、随包 `examples/` 结构导览、Mermaid 技术架构图与开发构建指令；在 [docs/ROADMAP.md](docs/ROADMAP.md) 明确 `v2.1` ~ `v2.3` 后续演进路线。
+- **性能优先正式桌面安装包构建与本机直接调试（`opt-level = 3`）**：
+  - Windows NSIS 简体中文安装包：**`11.00 MiB`**（`11,534,058` 字节，`release/KOKAStudio_v2.0_x64-setup.exe`）；独立主程序：**`29.30 MiB`**（`30,725,632` 字节，`release/KOKAStudio_v2.0.exe`）。
+  - 实测静默安装更新至本机 `C:\Users\29969\AppData\Local\KOKAStudio`（注册表 `DisplayVersion: 2.0.0`），核验安装目录下 `examples/` 精确释放全部 87 个文件与完整嵌套目录树，并直接启动已安装 `koka-studio.exe` 验证主窗口 `KOKAStudio v2.0` 与双本机服务网关实时返回 `200 OK`。
+
+### 测试与验证
+- 前端 Vitest 提升至 **137 文件 / 1,019 项单测全绿**（新增 [v20ExamplesAndLinks.test.ts](tests/shell/v20ExamplesAndLinks.test.ts) 全量真解析磁盘 `examples/` 校验 0 坏链 0 裂图）；`tsc --noEmit` 与 Vite 6 生产构建 0 错误。
+- Rust 桌面端 `cargo test --workspace` 提升至 **136 / 136 项单测全绿**（新增随包示例递归复制/复用/重置单测），独立激活后端 `server/license-server` **5 / 5 项集成测试全绿**；`cargo clippy --workspace --all-targets -- -D warnings` **0 警告**。
+- `node scripts/verify-clean.mjs` 合规校验通过（`v2.0`）；三个只读源仓库（`game-canvas`、`KOKA-MKEditor`、`WOC-Studio-Ri`）核验均 **0 改动**。
+
 ## v1.9 (2026-12-24)
 
 ### 架构整理与体验升级（双层设置彻底分离 · 原生可拖拽侧栏 · 引导指南与内置示例 · 存储路径与崩溃保护）

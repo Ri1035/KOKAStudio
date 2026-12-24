@@ -18,13 +18,14 @@ import { reportSaveBarrierFailures } from '@/lib/save-feedback'
 import { currentStatus } from '@/lib/vault/vault-persist'
 import { VaultMenuSection } from '@/features/vault'
 import { installDemoProject } from '@/features/canvas-index/demo-project'
+import { loadWorldlines } from '@/features/worldlines/store'
 import { useVault } from '@/lib/vault/vault-provider'
 import { NativeMacMenu } from './NativeMacMenu'
 import { toast } from 'sonner'
 import { pasteTextIntoEditor } from '@/lib/clipboard-paste'
 import { tauriReadClipboard } from '@/lib/tauri-clipboard'
 import { insertIntoInput, isTextField, selectAllInInput } from '@/lib/insert-into-input'
-import { isMacOS, isTauri } from '@/lib/env'
+import { isMacOS } from '@/lib/env'
 import { isNovelInteractionActive } from '@/lib/studio-bridge'
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -271,20 +272,37 @@ export function MenuBarMenus() {
               <DropdownMenuItem
                 onClick={() => {
                   void (async () => {
-                    let demo: { path: string; fresh: boolean } | null = null
-                    if (isTauri()) {
-                      try {
-                        demo = await invoke<{ path: string; fresh: boolean }>('create_demo_vault')
-                      } catch {
-                        demo = null
+                    try {
+                      const bundled = await invoke<{
+                        workspaceId?: string
+                        path?: string
+                        sourcePath?: string
+                      }>('core_install_bundled_example', { workspaceId: 'novel', forceReset: false })
+                      if (
+                        bundled?.workspaceId === 'novel' &&
+                        typeof bundled.path === 'string' &&
+                        typeof bundled.sourcePath === 'string' &&
+                        bundled.sourcePath.length > 0
+                      ) {
+                        await vault.openFolder(bundled.path, { announce: false, report: false })
+                        await loadWorldlines(true)
+                        toast.success('已打开随包全功能示例《纸上港编年史》', {
+                          description: bundled.path,
+                        })
+                        return
                       }
+                    } catch {
+                      // 随包目录缺失时回退至本地示例库创建
                     }
-                    if (demo) await vault.openFolder(demo.path, { announce: false, report: false })
-                    const installed = await installDemoProject()
-                    if (demo && installed) {
-                      const reloaded = await vault.rescan(demo.path)
-                      if (reloaded.status !== 'reloaded') {
-                        throw new Error(reloaded.status === 'failed' ? reloaded.error : '示例已写入，但当前界面刷新被未保存的改动拦截')
+                    const demo = await invoke<{ path: string; fresh: boolean }>('create_demo_vault')
+                    await vault.openFolder(demo.path, { announce: false, report: false })
+                    if (demo.fresh) {
+                      const installed = await installDemoProject()
+                      if (installed) {
+                        const reloaded = await vault.rescan(demo.path)
+                        if (reloaded.status !== 'reloaded') {
+                          throw new Error(reloaded.status === 'failed' ? reloaded.error : '示例已写入，但当前界面刷新被未保存的改动拦截')
+                        }
                       }
                     }
                     toast.success('示例小说《纸上港》已载入')

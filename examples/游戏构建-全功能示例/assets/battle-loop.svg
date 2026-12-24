@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="320" viewBox="0 0 840 320">
+  <rect width="840" height="320" rx="14" fill="#0f172a"/>
+  <text x="36" y="48" fill="#f8fafc" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="20" font-weight="700">核心战斗循环 · 战术暂停与指令队列</text>
+  <g transform="translate(36, 92)">
+    <rect width="160" height="140" rx="12" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+    <text x="20" y="42" fill="#7dd3fc" font-family="Microsoft YaHei, sans-serif" font-size="15" font-weight="700">1. 战术暂停</text>
+    <text x="20" y="74" fill="#cbd5e1" font-family="Microsoft YaHei, sans-serif" font-size="12">冻结位移与冷却</text>
+    <text x="20" y="98" fill="#cbd5e1" font-family="Microsoft YaHei, sans-serif" font-size="12">保留指令入队</text>
+  </g>
+  <g transform="translate(238, 92)">
+    <rect width="160" height="140" rx="12" fill="#1e293b" stroke="#a78bfa" stroke-width="2"/>
+    <text x="20" y="42" fill="#c4b5fd" font-family="Microsoft YaHei, sans-serif" font-size="15" font-weight="700">2. 状态机校验</text>
+    <text x="20" y="74" fill="#cbd5e1" font-family="Microsoft YaHei, sans-serif" font-size="12">7 态显式流转</text>
+    <text x="20" y="98" fill="#cbd5e1" font-family="Microsoft YaHei, sans-serif" font-size="12">禁止隐式跳转</text>
+  </g>
+  <g transform="translate(440, 92)">
+    <rect width="160" height="140" rx="12" fill="#1e293b" stroke="#34d399" stroke-width="2"/>
+    <text x="20" y="42" fill="#6ee7b7" font-family="Microsoft YaHei, sans-serif" font-size="15" font-weight="700">3. 仇恨与伤害</text>
+    <text x="20" y="74" fill="#cbd5e1" font-family="Microsoft YaHei, sans-serif" font-size="12">确定性平局规则</text>
+    <text x="20" y="98" fill="#cbd5e1" font-family="Microsoft YaHei, sans-serif" font-size="12">护甲后置乘法序</text>
+  </g>
+  <g transform="translate(642, 92)">
+    <rect width="160" height="140" rx="12" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/>
+    <text x="20" y="42" fill="#fcd34d" font-family="Microsoft YaHei, sans-serif" font-size="15" font-weight="700">4. 外部数值表</text>
+    <text x="20" y="74" fill="#cbd5e1" font-family="Microsoft YaHei, sans-serif" font-size="12">CSV 双向同步</text>
+    <text x="20" y="98" fill="#cbd5e1" font-family="Microsoft YaHei, sans-serif" font-size="12">策划零手抄误差</text>
+  </g>
+  <path d="M196 162 H238 M398 162 H440 M600 162 H642" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="36" y="282" fill="#94a3b8" font-family="Microsoft YaHei, sans-serif" font-size="12">本图作为「图片块」嵌入节点 FLOW-01，展示游戏构建对本地 assets/ 资源的原生渲染与归档能力。</text>
+</svg>

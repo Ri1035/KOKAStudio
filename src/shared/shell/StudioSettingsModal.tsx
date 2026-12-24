@@ -1904,6 +1904,49 @@ export const StudioSettingsModal: React.FC = () => {
                       </div>
                     </div>
                   </div>
+
+                  {/* 随软件分发的内置全功能示例包（examples/） */}
+                  <div
+                    data-testid="studio-bundled-examples-card"
+                    className="p-4 rounded-xl border space-y-2.5"
+                    style={{
+                      backgroundColor: 'var(--koka-bg-canvas)',
+                      borderColor: 'var(--koka-border)'
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <div className="font-bold text-sm flex items-center gap-1.5">
+                          <Sparkles className="w-4 h-4" style={{ color: 'var(--koka-accent)' }} />
+                          <span>随软件分发的全功能示例包（examples/）</span>
+                        </div>
+                        <p className="text-[11px] mt-0.5" style={{ color: 'var(--koka-text-muted)' }}>
+                          安装包自带独立的 <code>examples/</code> 文件夹，内含「游戏构建」「文档批注」「小说创作」三套覆盖各自全部核心功能的只读母版示例；在各工作台「指南」中可一键克隆到您的本地存储目录编辑或重置。
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="studio-open-bundled-examples-btn"
+                        onClick={() => {
+                          if (!isTauri()) {
+                            showFeedback('ok', '桌面端安装目录内置 examples/ 文件夹（游戏构建 / 文档批注 / 小说创作三套全功能示例）。');
+                            return;
+                          }
+                          void invoke<string>('core_open_bundled_examples_dir')
+                            .then(dir => showFeedback('ok', `已打开随软件分发的示例目录：${dir}`))
+                            .catch(err => showFeedback('err', `打开随包示例目录失败：${String(err)}`));
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer hover:bg-slate-500/10 shrink-0"
+                        style={{
+                          backgroundColor: 'var(--koka-bg-surface)',
+                          borderColor: 'var(--koka-border-strong)'
+                        }}
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        <span>查看随包示例目录</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               );
             })()}

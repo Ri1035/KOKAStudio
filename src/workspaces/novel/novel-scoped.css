@@ -388,9 +388,8 @@
   background: var(--oc-bg-shell);
 }
 
-/* 地图整屏时隐藏状态栏与开发标记 */
-.ws-novel[data-map-immersive='true'] [data-statusbar],
-.ws-novel[data-map-immersive='true'] [data-dev-mock] {
+/* 地图整屏时隐藏状态栏 */
+.ws-novel[data-map-immersive='true'] [data-statusbar] {
   display: none;
 }
 

@@ -116,7 +116,7 @@ export function AgentTab() {
 
   if (!desktop) {
     return (
-      <p className={SETTINGS_HINT}>Agent 接入需要桌面版；浏览器预览只能查看界面。</p>
+      <p className={SETTINGS_HINT}>请在 KOKAStudio 桌面端中打开本地笔记库后启用本机 Agent 接口。</p>
     )
   }
 

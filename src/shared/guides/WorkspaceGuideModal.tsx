@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { BookOpen, Keyboard, Sparkles, X } from 'lucide-react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { BookOpen, FolderOpen, Keyboard, RotateCcw, Sparkles, X } from 'lucide-react';
 import {
   STUDIO_NAME,
   STUDIO_VERSION,
@@ -14,6 +15,7 @@ interface WorkspaceGuideModalProps {
   open: boolean;
   onClose: () => void;
   onLoadDemo?: () => void;
+  onResetDemo?: () => void;
   loadingDemo?: boolean;
 }
 
@@ -22,6 +24,7 @@ export const WorkspaceGuideModal: React.FC<WorkspaceGuideModalProps> = ({
   open,
   onClose,
   onLoadDemo,
+  onResetDemo,
   loadingDemo = false
 }) => {
   useEffect(() => {
@@ -119,16 +122,55 @@ export const WorkspaceGuideModal: React.FC<WorkspaceGuideModalProps> = ({
                   {guide.demoDescription}
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={loadingDemo}
-                data-testid={`guide-load-demo-${workspaceId}`}
-                onClick={() => onLoadDemo()}
-                className="px-3.5 py-2 rounded-lg text-xs font-semibold text-white shadow-sm shrink-0 cursor-pointer hover:brightness-110 disabled:opacity-50"
-                style={{ backgroundColor: meta.accentColor }}
-              >
-                {loadingDemo ? '正在载入示例…' : '加载内置示例'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  disabled={loadingDemo}
+                  data-testid={`guide-load-demo-${workspaceId}`}
+                  onClick={() => onLoadDemo()}
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold text-white shadow-sm shrink-0 cursor-pointer hover:brightness-110 disabled:opacity-50"
+                  style={{ backgroundColor: meta.accentColor }}
+                >
+                  {loadingDemo ? '正在载入示例…' : '加载全功能示例'}
+                </button>
+                {onResetDemo && (
+                  <button
+                    type="button"
+                    disabled={loadingDemo}
+                    data-testid={`guide-reset-demo-${workspaceId}`}
+                    onClick={() => onResetDemo()}
+                    title="从随软件分发的 examples/ 目录重新克隆一份全新可写示例副本"
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border text-[11px] font-medium shrink-0 cursor-pointer hover:bg-slate-500/10 disabled:opacity-50"
+                    style={{
+                      backgroundColor: 'var(--koka-bg-surface)',
+                      borderColor: 'var(--koka-border-strong)',
+                      color: 'var(--koka-text-main)'
+                    }}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>重置示例</span>
+                  </button>
+                )}
+                {isTauri() && (
+                  <button
+                    type="button"
+                    data-testid={`guide-open-bundled-dir-${workspaceId}`}
+                    onClick={() => {
+                      void invoke('core_open_bundled_examples_dir').catch(() => {});
+                    }}
+                    title="在系统文件管理器中打开随软件一起分发的 examples/ 示例文件夹"
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border text-[11px] font-medium shrink-0 cursor-pointer hover:bg-slate-500/10"
+                    style={{
+                      backgroundColor: 'var(--koka-bg-surface)',
+                      borderColor: 'var(--koka-border-strong)',
+                      color: 'var(--koka-text-muted)'
+                    }}
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    <span>随包示例目录</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

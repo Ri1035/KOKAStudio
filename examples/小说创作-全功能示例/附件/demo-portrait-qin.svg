@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="800" viewBox="0 0 640 800">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1d2638"/><stop offset="1" stop-color="#52647f"/></linearGradient>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#bg)"/>
+  <path d="M28 28H612V772H28Z" fill="none" stroke="#e5e7df" stroke-opacity=".35" stroke-width="2"/>
+  <g transform="translate(320 96)">
+      <circle cx="0" cy="150" r="138" fill="#52647f" opacity=".7"/>
+      <path d="M-145 520 Q-140 345 0 328 Q140 345 145 520Z" fill="#1d2638" stroke="#a7b8d2" stroke-width="5"/>
+      <ellipse cx="0" cy="164" rx="93" ry="118" fill="#e5e7df"/>
+      <path d="M-94 153 Q-96 20 4 31 Q107 38 91 166 L65 103 Q-5 130-80 89Z" fill="#1d2638"/>
+      <path d="M-48 173h29m38 0h29M-9 218q20 13 40 0" fill="none" stroke="#1d2638" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="92" cy="292" r="22" fill="#a7b8d2"/>
+    </g>
+  <text x="42" y="84" fill="#e5e7df" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="44" font-weight="700" letter-spacing="4">秦渺</text>
+  <text x="42" y="126" fill="#a7b8d2" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="20" letter-spacing="2">秩序先保护谁</text>
+  <text x="430" y="756" fill="#e5e7df" opacity=".75" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="16">纸上港编年史 · 全功能示例</text>
+</svg>

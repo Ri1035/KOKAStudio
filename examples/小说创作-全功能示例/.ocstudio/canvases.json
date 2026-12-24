@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "boards": [
+    {
+      "id": "board-paper-main",
+      "name": "纸上港·故事总图",
+      "updatedAt": 1798077920921,
+      "nodes": [
+        {
+          "id": "note-guide",
+          "kind": "note",
+          "x": 60,
+          "y": 40,
+          "width": 300,
+          "height": 170,
+          "title": "自由画布联动说明",
+          "body": "本画布随示例 Vault 一起落盘（.ocstudio/canvases.json）。双击下方角色、事件或国家卡片即可直达详情页；自由拖拽排版也会自动随库保存。",
+          "accent": "amber"
+        },
+        {
+          "id": "card-shen",
+          "kind": "entity",
+          "entityType": "character",
+          "entityTitle": "沈砚",
+          "x": 60,
+          "y": 250,
+          "width": 220,
+          "height": 130
+        },
+        {
+          "id": "card-gu",
+          "kind": "entity",
+          "entityType": "character",
+          "entityTitle": "顾潮生",
+          "x": 330,
+          "y": 250,
+          "width": 220,
+          "height": 130
+        },
+        {
+          "id": "card-qin",
+          "kind": "entity",
+          "entityType": "character",
+          "entityTitle": "秦渺",
+          "x": 600,
+          "y": 250,
+          "width": 220,
+          "height": 130
+        },
+        {
+          "id": "card-lanyu",
+          "kind": "entity",
+          "entityType": "country",
+          "entityTitle": "澜屿联邦",
+          "x": 410,
+          "y": 40,
+          "width": 230,
+          "height": 140
+        },
+        {
+          "id": "card-beixi",
+          "kind": "entity",
+          "entityType": "country",
+          "entityTitle": "北汐盟港",
+          "x": 690,
+          "y": 40,
+          "width": 230,
+          "height": 140
+        },
+        {
+          "id": "card-ev-letter",
+          "kind": "entity",
+          "entityType": "event",
+          "entityTitle": "雾中收信",
+          "x": 60,
+          "y": 440,
+          "width": 240,
+          "height": 120
+        },
+        {
+          "id": "card-ev-passenger",
+          "kind": "entity",
+          "entityType": "event",
+          "entityTitle": "失名的乘客",
+          "x": 350,
+          "y": 440,
+          "width": 240,
+          "height": 120
+        },
+        {
+          "id": "card-ev-dawn",
+          "kind": "entity",
+          "entityType": "event",
+          "entityTitle": "纸上黎明",
+          "x": 640,
+          "y": 440,
+          "width": 240,
+          "height": 120
+        }
+      ],
+      "edges": [
+        {
+          "id": "e-1",
+          "source": "card-shen",
+          "target": "card-gu",
+          "label": "师徒"
+        },
+        {
+          "id": "e-2",
+          "source": "card-shen",
+          "target": "card-qin",
+          "label": "从对立到同盟"
+        },
+        {
+          "id": "e-3",
+          "source": "card-ev-letter",
+          "target": "card-ev-passenger",
+          "label": "中点分岔"
+        },
+        {
+          "id": "e-4",
+          "source": "card-ev-passenger",
+          "target": "card-ev-dawn",
+          "label": "终局汇合"
+        },
+        {
+          "id": "e-5",
+          "source": "card-lanyu",
+          "target": "card-beixi",
+          "label": "双港对照"
+        }
+      ]
+    },
+    {
+      "id": "board-paper-rewrite",
+      "name": "纸上港·改写工作台",
+      "updatedAt": 1798077919921,
+      "nodes": [
+        {
+          "id": "note-rewrite-1",
+          "kind": "note",
+          "x": 80,
+          "y": 60,
+          "width": 340,
+          "height": 180,
+          "title": "分支改写实验区",
+          "body": "试着把「第四章·还没轮到我」或「第八章·把灯交给谁」拖到画布旁，记录你设想的新支线结局，再配合时间线的多世界线对比张力曲线。",
+          "accent": "teal"
+        },
+        {
+          "id": "card-lu",
+          "kind": "entity",
+          "entityType": "character",
+          "entityTitle": "陆葵",
+          "x": 480,
+          "y": 60,
+          "width": 220,
+          "height": 130
+        },
+        {
+          "id": "card-mo",
+          "kind": "entity",
+          "entityType": "character",
+          "entityTitle": "莫铃",
+          "x": 480,
+          "y": 230,
+          "width": 220,
+          "height": 130
+        },
+        {
+          "id": "card-lighthouse",
+          "kind": "entity",
+          "entityType": "world",
+          "entityTitle": "北堤灯塔",
+          "x": 100,
+          "y": 280,
+          "width": 240,
+          "height": 125
+        }
+      ],
+      "edges": [
+        {
+          "id": "e-r1",
+          "source": "card-lu",
+          "target": "card-mo",
+          "label": "义姐妹 / 暗渠互通"
+        },
+        {
+          "id": "e-r2",
+          "source": "note-rewrite-1",
+          "target": "card-lighthouse",
+          "label": "核心意象"
+        }
+      ]
+    }
+  ]
+}

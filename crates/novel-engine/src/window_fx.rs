@@ -127,7 +127,12 @@ pub fn create_demo_vault(app: tauri::AppHandle) -> Result<DemoVault, String> {
             .join("小说创作")
     };
 
-    prepare_demo_vault(&base_dir.join(DEMO_VAULT_DIR_NAME))
+    let target_dir = base_dir.join(DEMO_VAULT_DIR_NAME);
+    let prepared = prepare_demo_vault(&target_dir)?;
+    let _ = app
+        .asset_protocol_scope()
+        .allow_directory(&target_dir, true);
+    Ok(prepared)
 }
 
 /// 关闭 WebView2 的浏览器加速键（仅 Windows：禁用 F5 / Ctrl+R / Ctrl+P 等冗余快捷键）。

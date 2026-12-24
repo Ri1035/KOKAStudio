@@ -58,12 +58,11 @@ function VaultConfigSync() {
   const { settings } = useSettings()
   const retentionDays = settings.trashRetentionDays
   useEffect(() => {
-    // 这四份都随库走、都存在 `.ocstudio/` 下。启动那一下可能早于会话就绪
-    // （root 还是 null），少了这一条就会出现「重启后模板 / 分类 / 字段组回到默认」。
+    // 这六份都随库走、都存在 `.ocstudio/` 下。换库或同路径重置示例时强制刷新世界线，避免旧缓存残留。
     void loadCategories()
-    void loadWorldlines()
+    void loadWorldlines(true)
     void loadTemplates()
-    void loadInfoGroups()
+    void loadInfoGroups(true)
     void loadBodyGroups()
     void loadFolderRegistry()
   }, [root])
@@ -347,7 +346,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <VaultSurfaces />
                   <VaultConfigSync />
                   <VaultInspirationsSync />
-                  <DevMockBadge />
                 </MobilePageHeaderProvider>
               </MobileNavigationProvider>
             </SaveStatusProvider>
@@ -365,24 +363,5 @@ export function AppShell({ children }: { children: ReactNode }) {
       </ExportCenterProvider>
     </GlobalContextMenu>
     </TooltipProvider>
-  )
-}
-
-/**
- * 浏览器预览标记。
- *
- * 桌面版永远绑定一个本地文件夹；浏览器里没有文件系统，走的是 Mock（数据只落在 IndexedDB）。
- * 这个标只在「开发时用浏览器看界面」时出现，提醒你现在改的东西不会落盘。
- */
-function DevMockBadge() {
-  const { supported } = useVault()
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => setMounted(true), [])
-  if (!mounted || supported) return null
-
-  return (
-    <div data-dev-mock className="pointer-events-none fixed right-2 bottom-8 z-50 rounded-item bg-paper-card/80 px-1.5 py-0.5 text-[10px] text-ink-faint backdrop-blur">
-      DEV · Mock（数据只在浏览器里）
-    </div>
   )
 }

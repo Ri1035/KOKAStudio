@@ -81,9 +81,8 @@ export function AnimationBlock({
     try {
       const result = await uploadAnimation(file)
       if (result.ephemeral) {
-        // 没有库可写：只在本地预览，刷新即失效，绝不写进表单
         setPreviewUrl(result.path)
-        toast('浏览器预览，不会写进库')
+        toast('尚未绑定本地笔记库，动画暂未写入磁盘')
       } else {
         setPreviewUrl(null)
         onChange(result.path)

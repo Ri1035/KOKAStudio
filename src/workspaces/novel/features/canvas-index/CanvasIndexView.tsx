@@ -104,7 +104,7 @@ import {
   type PositionPatchMap,
 } from './canvas-arrange'
 import { resolveCanvasEntity, canvasRelPath, loadNovelChapters } from './entity-refs'
-import { seedDemoProject } from './demo-project'
+import { useOptionalVault } from '@/lib/vault/vault-provider'
 import {
   createEmptyBoard,
   deserializeCanvasNodes,
@@ -277,6 +277,7 @@ export function CanvasIndexView({
   }, [boardPanelOpen, openBoardPanel])
   const [boards, setBoards] = useState<CanvasBoard[]>([])
   const [currentBoard, setCurrentBoard] = useState<CanvasBoard | null>(null)
+  const vaultRoot = useOptionalVault()?.root ?? null
   const [renameValue, setRenameValue] = useState('')
   const [pendingBoardDelete, setPendingBoardDelete] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -933,20 +934,7 @@ export function CanvasIndexView({
     let cancelled = false
     void (async () => {
       const key = currentCanvasWorkspaceKey()
-      let board = await ensureCanvasBoard(key)
-      if (
-        key === 'mock' &&
-        board.nodes.length === 0 &&
-        typeof window !== 'undefined' &&
-        !window.localStorage.getItem('woc-demo-seeded')
-      ) {
-        const demo = await seedDemoProject(key)
-        if (demo) {
-          await saveCanvasBoard(demo)
-          window.localStorage.setItem('woc-demo-seeded', '1')
-          board = demo
-        }
-      }
+      const board = await ensureCanvasBoard(key)
       const list = await listCanvasBoards(key)
       if (cancelled) return
       setBoards(list)
@@ -955,7 +943,7 @@ export function CanvasIndexView({
     return () => {
       cancelled = true
     }
-  }, [loadBoard])
+  }, [loadBoard, vaultRoot])
 
   // 首次装入示例时，初始化 effect 可能已先创建并选中一张空白画布。
   // 示例事务完成后显式切换到刚写入的主板，避免实体已可见而画布仍停在空板。

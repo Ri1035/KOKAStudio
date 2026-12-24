@@ -1,67 +1,114 @@
+<div align="center">
+
+<img src="assets/icons/koka-studio.svg" alt="KOKAStudio" width="96" height="96" />
+
 # KOKAStudio
 
-**游戏节点构建 · Markdown/Typst 批注协作 · 轻小说创作 三合一本地优先桌面工作台**
+**游戏节点构建 · Markdown/Typst 批注协作 · 轻小说创作**
+*三合一本地优先创作工作台*
 
-> 当前版本：**`v1.9` 正式版**（双层设置彻底分离 · 三工作台原生可拖拽侧栏 · 新手引导与示例 · 默认/自选存储路径与全量崩溃保护 · 性能与 UX 优先 `opt-level = 3` 构建）
-> 本地发布产物：NSIS 简体中文安装包 **`10.93 MiB`**（`release/KOKAStudio_v1.9_x64-setup.exe`） · 独立主程序 **`29.17 MiB`**（`release/KOKAStudio_v1.9.exe`）
-> 托管仓库：`https://github.com/Ri1035/KOKAStudio`
+[![Version](https://img.shields.io/badge/Version-v2.0-2563eb?style=for-the-badge)](version.json)
+[![Tauri](https://img.shields.io/badge/Tauri-v2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)](src-tauri/tauri.conf.json)
+[![Rust](https://img.shields.io/badge/Rust-7%20Crates%20Workspace-EA580C?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
+[![React](https://img.shields.io/badge/React-19%20%2B%20Vite%206-0ea5e9?style=for-the-badge&logo=react&logoColor=white)](package.json)
+[![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge)](LICENSE)
 
----
+[核心亮点](#-核心亮点) · [三大工作台](#-三大工作台能力全景) · [随包全功能示例](#-随软件分发的全功能示例包-examples) · [架构设计](#-技术架构) · [开发与构建](#-开发测试与构建) · [演进路线](#-演进路线与后续计划)
 
-## 1. 三大工作台与核心定位
-
-`KOKAStudio` 基于 **Tauri v2 + Vite 6 + React 19 + Tailwind CSS v4 + Rust Cargo Workspace（7 Crates）** 构建，将三款本地优先创作工具整合为单一桌面应用，通过**左上角主图标弹出切换页**或**全局设置**秒级保活切换（默认启动进入「游戏构建」，可在设置中自由修改默认启动页与可替换 UI 主题）：
-
-| 一级工作台 | 来源基线 | 专属图标 | 核心能力 | 数据真源形态 |
-| --- | --- | --- | --- | --- |
-| **游戏构建**（默认启动页） | `game-canvas v3.0` | `assets/icons/game-canvas.svg` | 自由块节点画布、宽屏数值总表、多选对齐编排、外部 JSON/CSV 数据表双向同步、`.agent_bridge` 与 `@novel:*` 跨页只读引用 | 项目目录 `project.json` + `assets/` + `exports/` + `.snapshots/` |
-| **文档批注** | `KOKA-MKEditor v6.8`（洁净室重构） | `assets/icons/mkeditor-doc.svg` | 四栏自适应布局、划词批注、五色 SVG 贝塞尔连线、Tiptap v3 原位编辑、原生文件监听/Git/Typst、流式 AI 审稿助手与一键挂载跨页审稿 | 任意本地 Markdown / Typst 文件夹（批注以标准引用块内嵌于正文） |
-| **小说创作** | `WOC-Studio-Ri v6.2` | `assets/icons/woc-novel.svg` | 多文件 Markdown 设定库、角色/势力/事件三维联动、7 档时间线与大事年表、关系图、画布、SQLite FTS5 全文倒排索引与多格式导出 | 多文件 Markdown Vault（YAML frontmatter）+ `.ocstudio/` 元数据 |
+</div>
 
 ---
 
-## 2. 版本演进一览（`v1.0` → `v1.9`）
+> **当前正式版本：`v2.0`**（性能与 UX 绝对优先，`opt-level = 3` 全量优化构建；内置独立随包 `examples/` 全功能示例目录）
+> **仓库地址**：[`https://github.com/Ri1035/KOKAStudio`](https://github.com/Ri1035/KOKAStudio)
 
-- **`v1.0`**：搭建 7 Crate Rust Workspace、左上角主图标切换弹层、系统托盘 + 4 秒退出落盘屏障、`ThemeRegistry` 可替换 UI 主题引擎，1:1 迁入「游戏构建」工作台。
-- **`v1.1`**：0 行 GPL 洁净室重构并上线「文档批注」工作台（`crates/doc-engine` + `notify` 实时监听 + `mtime` 冲突保护 + 原生 Git/Typst + SVG 五色连线），确立性能与 UX 优先原则（`opt-level = 3`）。
-- **`v1.2`**：完整迁入「小说创作」工作台（775 前端文件 + 16 Rust 模块 + `.ws-novel` 零泄露样式隔离 + 完整保留可变衬线字体），三工作台底座全打通。
-- **`v1.3`**：统一 AI 配置中心（三页共用 + 系统钥匙串同步）、文档批注内置流式 AI 审稿助手、以及防跨域/防 DNS 重绑定的本机 `127.0.0.1` 外部 Agent HTTP 网关（`studio-agent.json`）。
-- **`v1.4`**：Rust SQLite FTS5 + 中文子串双路高速索引、同 IP 项目包（`koka-workspace.json`）管理、「游戏构建」`@novel:*` 只读引用胶囊点击跳页与「文档批注」一键跨页挂载审稿。
-- **`v1.5`**：桌面端 Ed25519 离线买断授权四态闭环（本机脱敏设备指纹、离线证书即时结构预检与验签、激活码在线换证、本地优先不锁文件承诺）+ 独立轻量 Rust Axum 激活后端（`server/license-server/`）。
-- **`v1.6`**：根治全局 `body.select-none` 选字阻断、建立三工作台统一退出落盘屏障（`quitBarrier`）与启动防拉回竞态保护，打通「游戏构建」全容器 `--koka-*` 语义主题穿透与右键菜单防裁切。
-- **`v1.7`**：对照 `KOKA-MKEditor v6.8` 深度还原「文档批注」核心体验——根治带 YAML Frontmatter 文档打字光标回跳首行 Bug、修复下划线与截图粘贴、新增拖图落盘/制表符粘贴转表/表内工具条/编辑态右键插批注、2 秒无感自动保存、`Ctrl+E` 丝滑互切、三态连线（默认当前）、三档分块视图、悬浮恢复胶囊与独立字数统计浮窗。
-- **`v1.8`**：根治「小说创作」宽弹窗压窄至 384px Bug（`SettingsDialog` 恢复舒展 `576×748`）、为 20+ 处全局键盘/粘贴/拖拽/滚轮监听补齐后台隔离守卫、收口 `RelationGraph` Portal 至 `#overlay-root` 并无损保护 `body.overflow`，完成全链路实机终检与 `opt-level = 3` 正式安装包交付。
-- **`v1.9`**：暂缓跨页联动默认入口聚焦单工作台体验；彻底分离「KOKAStudio 主设置（全局）」与三大工作台专属局部设置并统一术语；左上角与各设置弹窗全链路醒目标注两段式版本号 `v1.9` 与三引擎基线；还原三大工作台可拖拽缩放与可折叠侧栏；补齐三大工作台新手「使用指南」与一键「加载内置示例」；统一默认存储路径至 `<系统文档>\KOKAStudio\{游戏构建,文档批注,小说创作}` 且支持自选目录，并新增三工作台独立崩溃隔离罩与文档批注崩溃恢复草稿。
+## ✨ 核心亮点
+
+| 特性维度 | 设计原则与工程实现 |
+| :--- | :--- |
+| **三合一秒级保活切换** | 左上角固定主图标胶囊（常驻标注当前两段式版本号），点击弹出工作台切换页或按 `Alt+1/2/3`、`Alt+W` 零重载秒切；默认启动进入「游戏构建」，可在主设置自由更换默认启动页。 |
+| **100% 本地优先 · 零锁定** | 所有项目数据均以开放纯文本（Markdown / Typst / JSON / CSV）落盘在用户本地磁盘，天然适配 Git 与任意外部编辑器；绝不绑架用户文件，断网离线全功能可用。 |
+| **双层设置彻底分离** | **第一层「KOKAStudio 主设置（全局）」**统一掌管启动页、可替换主题换肤、统一 AI 配置、默认本地存储目录、托盘与买断授权；**第二层三工作台专属局部设置**各管各的画布/阅读/创作偏好，零混淆零重复。 |
+| **原生可拖拽与可折叠侧栏** | 三大工作台所有侧边栏均支持边缘拖拽调宽、双击分割线复位、宽度持久化与 `Ctrl+B` / `Ctrl+\` 快捷收起展开。 |
+| **随包全功能示例（`examples/`）** | 安装包自带独立 `examples/` 目录，完整覆盖三工作台全部核心能力与内部联动；在各工作台「指南」中可一键克隆独立可写副本到本地目录随意演练并随时重置。 |
+| **全链路崩溃保护与退出屏障** | 三工作台运行在独立 `WorkspaceErrorBoundary` 隔离罩内，配合自动保存、乐观并发 `mtime` 冲突横幅、文档 600ms 崩溃草稿恢复、游戏快照与统一退出落盘屏障，彻底杜绝丢稿。 |
 
 ---
 
-## 3. 架构概览
+## 🧩 三大工作台能力全景
+
+| 工作台 | 专属图标 | 引擎基线 | 核心能力与内部联动 | 本地数据真源 |
+| :--- | :---: | :---: | :--- | :--- |
+| **游戏构建**<br>*(默认启动页)* | <img src="assets/icons/game-canvas.svg" width="32" /> | `v3.0` | 多画布自由块节点编排（正文/表格/本地图片/端口）、分组框、宽屏数值总表、外部 JSON/CSV 数据表双向同步、跨画布 `@节点ID` 引用与反向引用、红线删除锁、历史快照与 Markdown 策划导出 | 项目文件夹 `project.json` + `assets/` + `tables/` + `exports/` + `.snapshots/` |
+| **文档批注**<br>*(0 GPL 洁净室重构)* | <img src="assets/icons/mkeditor-doc.svg" width="32" /> | `v6.8` | 四栏自适应布局（文件树 / H1–H3 大纲 / 正文 / 批注协作栏）、五色内嵌引用块批注（`❓/⁉️/💬/[!TIP]/🖍️`）、三态 SVG 贝塞尔连线、一键回复并替换原文（`⇄`）、`Ctrl+E` 阅读↔Tiptap 富文本互切、本地相对路径配图解析、粘贴截图/Excel 自动建表、KaTeX 公式、原生 Git 抽屉、Typst 编译预览与 HTML/ZIP 导出 | 任意本地 Markdown / Typst 文件夹 + `assets/` |
+| **小说创作**<br>*(多文件设定库)* | <img src="assets/icons/woc-novel.svg" width="32" /> | `v6.2` | 多文件 Markdown Vault、角色/国家/事件/词条三维联动、**交互世界地图**（矢量/位图底图 + 政治国界/航线标注 + 实体锚点直达）、**关系图谱**、**5 轨多世界线与 7 档时间线**、**双自由构思画布**、**10 章分卷长篇小说**（章节显式关联事件一键直达 + 正文 `[[内链]]`）、**全局引用中心**、SQLite FTS5 全文倒排索引与多格式导出 | 多文件 Markdown Vault（YAML Frontmatter）+ `.ocstudio/` + `附件/` |
+
+---
+
+## 📦 随软件分发的全功能示例包（`examples/`）
+
+正式安装包通过 Tauri `bundle.resources` 将独立目录 **`examples/`** 原样释放到软件安装目录（`<安装目录>\examples\`），无需联网即可离线体验三工作台全部功能：
+
+```text
+examples/
+├── README.md                          # 全功能示例总导览
+├── 文档批注-全功能示例/
+│   ├── 00-全功能交互手册.md            # 五色批注、同词锚定、替换原文、公式、任务清单、本地配图
+│   ├── 01-策划案深度审稿实战.md        # 多章节密集审稿、三档分块、无原文筛选与清单复制
+│   ├── 02-排版公式与图表压测.md        # 宽屏多列表格、多语言高亮、复杂 KaTeX 矩阵与本地架构图
+│   ├── 03-学术论文Typst实战.typ        # 原生 Typst 学术排版源码与实时预览示例
+│   ├── 修订档案/04-版本审校与冲突处理演练.md  # 多级子目录折叠与跨目录相对路径配图
+│   └── assets/{doc-workflow,studio-arch}.svg
+├── 小说创作-全功能示例/                # 完整原生磁盘 Vault（《纸上港编年史》）
+│   ├── oc-studio.json                 # Vault 标记与作品元信息
+│   ├── 国家/                          # 澜屿联邦、北汐盟港（双国对照 + 地图锚点）
+│   ├── 角色/                          # 沈砚、顾潮生、陆葵、秦渺、莫铃（立绘 + 关系网 + 词条联动）
+│   ├── 事件/                          # 11 个剧情事件（多世界线 + 参与者 + 叙事张力 + 地图锚点）
+│   ├── 世界观/                        # 6 个分类设定词条（组织/器物/地点/制度）
+│   ├── 地图/纸上港海湾全图.md          # 绑定高清矢量海湾底图 + 政治国界与跨海航线标注
+│   ├── 小说/                          # 1 书 3 卷 10 章正文（每章绑定关联事件 + 正文双向内链）
+│   ├── 时期/                          # 3 大历史纪元
+│   ├── 附件/                          # 26 张原创高清矢量角色立绘、旗帜与场景插图
+│   └── .ocstudio/                     # tags / worldlines / inspirations / writing-progress / canvases / maps
+└── 游戏构建-全功能示例/
+    ├── project.json                   # 双画布战术系统（分组框 + 图片块 + 嵌套表 + 跨画布 @DATA 引用）
+    ├── tables/unit_stats.csv          # 与画布节点双向绑定的外部 CSV 数值表
+    ├── assets/battle-loop.svg         # 本地矢量战斗循环流程图
+    └── exports/01_战斗系统策划导出示范.md
+```
+
+> **使用方式**：在任意工作台点击顶栏 **「指南」→「加载全功能示例」**，软件会自动从随包母版克隆一份独立可写副本至您的「本地存储目录」（默认 `文档\KOKAStudio\{游戏构建,文档批注,小说创作}`），随时可随意改写或点击 **「重置示例」** 恢复如初。
+
+---
+
+## 🏗 技术架构
 
 ```mermaid
 flowchart TB
-    subgraph Shell["KOKAStudio 桌面外壳 (Tauri v2 · 单实例 · 系统托盘 · 退出落盘屏障 · ThemeRegistry)"]
-        Nav["左上角主图标切换页：[ 游戏构建 ]  [ 文档批注 ]  [ 小说创作 ]  |  [ 全局设置 / AI / 网关 / 买断授权 ]"]
-        subgraph Pages["前端三工作台懒挂载保活层 (Vite 6 + React 19 + Tiptap v3 + @xyflow/react v12)"]
-            P1["游戏构建工作台\n(自由块画布 · 宽屏数值表 · @novel:* 只读引用)"]
-            P2["文档批注工作台\n(四栏自适应 · SVG 贝塞尔连线 · 流式 AI 审稿)"]
-            P3["小说创作工作台\n(Vault · 7档时间线 · 关系图 · FTS5 检索)"]
+    subgraph Shell["KOKAStudio 桌面外壳 · Tauri v2 (单实例 · 系统托盘 · 独立 ErrorBoundary · 统一退出落盘屏障 · ThemeRegistry)"]
+        Top["左上角主图标切换页 [ 游戏构建 | 文档批注 | 小说创作 ]  +  KOKAStudio 主设置 (全局)"]
+        subgraph Pages["前端三工作台懒挂载保活层 · Vite 6 + React 19 + Tiptap v3 + @xyflow/react v12"]
+            P1["游戏构建工作台\n自由块画布 · 宽屏数值总表 · 外部表同步"]
+            P2["文档批注工作台\n四栏自适应 · SVG 五色连线 · 流式审稿"]
+            P3["小说创作工作台\nVault · 交互地图 · 关系图 · 多世界线 · 双画布"]
         end
     end
 
-    subgraph RustWS["Rust Cargo Workspace (7 Crates)"]
-        Proto["crates/studio-protocol\n桌面端与后端共享协议结构"]
-        Core["crates/studio-core\nAuthorizedDirs白名单 · 原子IO · AI SSE直连池 · 本机Agent网关 · 同IP项目包"]
-        Lic["crates/studio-license\nSHA-256设备指纹 · Ed25519离线验签四态状态机 · 在线换证客户端"]
-        Game["crates/game-engine\nproject.json事务 · 外部数据表绑定 · 快照 · .agent_bridge信箱"]
-        Doc["crates/doc-engine\n目录树 · mtime冲突保护 · 内容寻址图片 · 原生Git · Typst缓存"]
-        Novel["crates/novel-engine\nVault读写 · SQLite FTS5倒排索引 · 小说助手 · 本机HTTP网关"]
+    subgraph RustWS["Rust Cargo Workspace · 7 Crates (opt-level = 3)"]
+        Proto["studio-protocol\n前后端共享协议结构"]
+        Core["studio-core\nAuthorizedDirs 白名单 · 原子 IO · AI SSE 池 · 本机 Agent 网关"]
+        Lic["studio-license\nSHA-256 设备指纹 · Ed25519 离线买断验签四态状态机"]
+        Game["game-engine\nproject.json 事务 · 外部数据表 · 快照 · 信箱"]
+        Doc["doc-engine\n目录树 · mtime 冲突保护 · 内容寻址图片 · 原生 Git · Typst"]
+        Novel["novel-engine\nVault 读写 · Asset Scope 放行 · SQLite FTS5 · 创作助手"]
     end
 
-    subgraph Server["可选独立轻量激活后端 (server/license-server)"]
-        Axum["Rust + Axum 0.8 + SQLite + Ed25519\n发卡Webhook幂等发码 · 设备名额校验 · 离线证书签发 · 换机解绑"]
+    subgraph Bundle["随软件分发资源与可选后端"]
+        Ex["examples/\n三工作台全功能示例母版 (bundle.resources)"]
+        Srv["server/license-server\n独立可选 Rust Axum + SQLite 激活后端"]
     end
 
-    Nav --> Pages
+    Top --> Pages
     P1 --> Game
     P2 --> Doc
     P3 --> Novel
@@ -70,40 +117,47 @@ flowchart TB
     Novel --> Core
     Core --> Proto
     Lic --> Proto
-    Lic -.首次激活/解绑按需通信.-> Axum
-    Axum --> Proto
+    Shell -.一键克隆/查看.-> Ex
+    Lic -.首次激活/换机按需通信.-> Srv
 ```
 
 ---
 
-## 4. 快速开发、测试与构建
+## 🚀 开发、测试与构建
 
-### 桌面端开发与验收
+### 环境要求
+- **Node.js** `>= 20` & **npm** `>= 10`
+- **Rust** `stable`（Windows 需 MSVC 工具链与 WebView2 Runtime）
+
+### 常用命令
 
 ```powershell
-# 安装前端依赖
+# 1. 安装前端依赖
 npm install
 
-# 前端类型检查、全量单测（136 文件 / 1,016 用例）与生产构建
+# 2. 重新确定性生成随包全功能示例目录 examples/
+node scripts/generate-examples.mjs
+
+# 3. 前端类型检查、全量单测与生产构建
 npm run typecheck
 npm test
 npm run build
 
-# Rust 桌面端全量单测（135 用例）与零警告 Clippy 检查
+# 4. Rust 桌面端全量单测与零警告 Clippy 检查
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 
-# 启动 Tauri 桌面端开发模式
+# 5. 启动 Tauri 桌面端开发模式
 npm run tauri:dev
 
-# 性能优先（opt-level = 3）正式打包 Windows NSIS 安装包
+# 6. 性能优先（opt-level = 3）正式打包 Windows NSIS 安装包（自动打包 examples/ 资源）
 npm run tauri:build
 
-# 合规、版本号（两段式逢10进1）与洁净室自动校验
+# 7. 两段式版本号、无水印、安全与洁净室合规校验
 npm run verify:clean
 ```
 
-### 独立买断激活后端（`server/license-server/`）
+### 可选独立买断激活后端（`server/license-server/`）
 
 ```powershell
 cd server/license-server
@@ -112,19 +166,26 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ```
 
-详细环境变量与生产部署指引见 [server/license-server/README.md](server/license-server/README.md)。
+详细部署与环境变量配置见 [server/license-server/README.md](server/license-server/README.md)。
 
 ---
 
-## 5. 品牌图标与项目文档导航
+## 🗺 演进路线与后续计划
 
-- **图标资产**：主图标 [`assets/icons/koka-studio.svg`](assets/icons/koka-studio.svg)、游戏构建 [`assets/icons/game-canvas.svg`](assets/icons/game-canvas.svg)、文档批注 [`assets/icons/mkeditor-doc.svg`](assets/icons/mkeditor-doc.svg)、小说创作 [`assets/icons/woc-novel.svg`](assets/icons/woc-novel.svg)。
-- **工程文档**：
-  - [AGENTS.md](AGENTS.md) — 源仓库只读保护、性能与 UX 优先、洁净室合规与两段版本号规范
-  - [CHANGELOG.md](CHANGELOG.md) — `v1.0` → `v1.8` 完整版本更新日志
-  - [docs/WORKLOG.md](docs/WORKLOG.md) — 各版本实施基线、自验证数据与打包体积台账
-  - [docs/UX-PARITY-AUDIT.md](docs/UX-PARITY-AUDIT.md) — 三工作台原型交互体检与 `v1.6` → `v1.8` 整改闭环台账
-  - [docs/ROADMAP.md](docs/ROADMAP.md) — 分阶段路线图与上下文分层手册
-  - [docs/MERGE-MASTER-PLAN.md](docs/MERGE-MASTER-PLAN.md) — 总体合并与 Rust 重构技术方案
-  - [docs/WORKSPACE-LAYOUT.md](docs/WORKSPACE-LAYOUT.md) — 目录映射与模块职责总表
-  - [LICENSE-THIRD-PARTY.md](LICENSE-THIRD-PARTY.md) — 第三方开源许可声明（全仓 0 强制 GPL/AGPL 依赖）
+完整里程碑与工程验收记录见 [docs/ROADMAP.md](docs/ROADMAP.md)、[CHANGELOG.md](CHANGELOG.md) 与 [docs/WORKLOG.md](docs/WORKLOG.md)。
+
+- **`v1.0` ~ `v1.5`**：三合一底座搭建、三大工作台洁净室迁入、统一 AI 与本机 Agent HTTP 网关、SQLite FTS5 索引与 Ed25519 离线买断闭环落地。
+- **`v1.6` ~ `v1.9`**：全局选字与退出落盘屏障根治、三大工作台原型深度还原、双层设置彻底分离、原生可拖拽侧栏、引导指南与统一存储/崩溃保护。
+- **`v2.0`（当前）**：随软件分发 `examples/` 全功能示例包（87 文件）、修复小说桌面端图片权限/引用中心结构化关联/章节事件直达/自由画布随库读取/换库世界线同步、修复文档批注相对路径图片阅读与富文本无损编辑，并全面升级文档门面。
+- **下一阶段规划（`v2.1` → `v2.3`）**：
+  - **`v2.1`（高保真导出与创作体验深化）**：三大工作台统一高保真导出与打印/排版深化（小说整书排版 PDF/EPUB/DOCX 预览、游戏画布高清矢量/长图导出、文档批注离线 HTML 审稿模板定制与自定义样式预设）。
+  - **`v2.2`（多项目备份、差异对比与数据巡检）**：本地增量备份与一键回滚中心、三工作台统一磁盘健康检查（断链/孤立附件检测与一键清理）及自定义主题包可视化编辑器。
+  - **`v2.3`（按需重启三工作台跨页同 IP 联动）**：待您确认启用后，重新开放并进一步打磨「同 IP 项目包（`koka-workspace.json`）」跨页联动开关——让小说角色/世界观、游戏节点数值与文档审稿稿件在单向可控、零污染前提下双向协同。
+
+---
+
+## 📂 工程文档与图标资产
+
+- **架构与计划**：[总体合并方案](docs/MERGE-MASTER-PLAN.md) · [目录契约](docs/WORKSPACE-LAYOUT.md) · [分阶段路线图](docs/ROADMAP.md) · [v2.0 专项计划](docs/V20-PLAN.md) · [更新日志](CHANGELOG.md) · [工程验证日志](docs/WORKLOG.md)
+- **品牌图标**：主图标 [`koka-studio.svg`](assets/icons/koka-studio.svg) · 游戏构建 [`game-canvas.svg`](assets/icons/game-canvas.svg) · 文档批注 [`mkeditor-doc.svg`](assets/icons/mkeditor-doc.svg) · 小说创作 [`woc-novel.svg`](assets/icons/woc-novel.svg)
+- **开源协议**：本项目原创集成、外壳与重构代码采用 [MIT License](LICENSE)，桌面端与后端均保持 **0 强制 GPL/AGPL 依赖**。

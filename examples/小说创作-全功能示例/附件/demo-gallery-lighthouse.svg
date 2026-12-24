@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111c31"/><stop offset="1" stop-color="#354768"/></linearGradient>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#bg)"/>
+  <path d="M28 28H932V512H28Z" fill="none" stroke="#e7dbc4" stroke-opacity=".35" stroke-width="2"/>
+  <g fill="none" stroke="#e7dbc4" stroke-opacity=".28" stroke-width="2">
+    <path d="M0 405 Q120 375 240 405 T480 405 T720 405 T960 405"/>
+    <path d="M0 438 Q120 408 240 438 T480 438 T720 438 T960 438"/>
+  </g><g><path d="M630 400L665 105h70l38 295Z" fill="#e7dbc4"/><path d="M653 105h94v-58h-94Z" fill="#354768"/><path d="M640 47L500 5v90Z" fill="#e0b66b" opacity=".38"/><path d="M749 47L900 5v90Z" fill="#e0b66b" opacity=".38"/></g>
+  <text x="54" y="108" fill="#e7dbc4" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="48" font-weight="700" letter-spacing="4">北堤夜守</text>
+  <text x="54" y="150" fill="#e0b66b" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="20" letter-spacing="2">七分钟黑夜</text>
+  <text x="750" y="496" fill="#e7dbc4" opacity=".75" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="16">纸上港编年史 · 全功能示例</text>
+</svg>

@@ -5,6 +5,7 @@ import { Plus, X } from 'lucide-react'
 import { db } from '@/lib/db'
 import type { Event, WorldEntry } from '@/types'
 import { updateChapterEvents } from '@/features/novel/services'
+import { useEntityNavigate } from '@/components/layout/EntityNavigateContext'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -27,6 +28,7 @@ export function ChapterEventLinks({
 }) {
   const [events, setEvents] = useState<Event[]>([])
   const [saving, setSaving] = useState(false)
+  const { navigateToEntity } = useEntityNavigate()
 
   useEffect(() => {
     let alive = true
@@ -67,7 +69,15 @@ export function ChapterEventLinks({
           key={event.id}
           className="inline-flex items-center gap-1 rounded-control border border-line bg-paper-card px-2 py-1 text-ink"
         >
-          {event.title}
+          <button
+            type="button"
+            data-testid={`chapter-linked-event-${event.id}`}
+            onClick={() => navigateToEntity(event.id, 'event')}
+            title={`点击跳转到事件「${event.title}」详情`}
+            className="cursor-pointer transition-colors hover:text-[var(--oc-accent)] hover:underline"
+          >
+            {event.title}
+          </button>
           <button
             type="button"
             aria-label={`取消关联 ${event.title}`}

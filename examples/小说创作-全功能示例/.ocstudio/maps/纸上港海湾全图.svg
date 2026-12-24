@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="920" viewBox="0 0 1400 920">
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#dbe9f4"/>
+      <stop offset="55%" stop-color="#c3dced"/>
+      <stop offset="100%" stop-color="#accce0"/>
+    </linearGradient>
+    <linearGradient id="landMain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ede2c8"/>
+      <stop offset="100%" stop-color="#d9c69e"/>
+    </linearGradient>
+    <linearGradient id="landNorth" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e3e8df"/>
+      <stop offset="100%" stop-color="#c9d4c4"/>
+    </linearGradient>
+    <pattern id="grid" width="70" height="70" patternUnits="userSpaceOnUse">
+      <path d="M 70 0 L 0 0 0 70" fill="none" stroke="#3b6b8a" stroke-opacity="0.11" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- 海域与经纬网格 -->
+  <rect width="1400" height="920" fill="url(#sea)"/>
+  <rect width="1400" height="920" fill="url(#grid)"/>
+
+  <!-- 等深线 -->
+  <path d="M 110 740 C 260 660, 480 710, 690 610 C 890 520, 1120 640, 1300 540" fill="none" stroke="#5b8aa8" stroke-opacity="0.28" stroke-width="2" stroke-dasharray="10 8"/>
+  <path d="M 90 300 C 310 340, 560 220, 810 290 C 1020 350, 1210 240, 1340 280" fill="none" stroke="#5b8aa8" stroke-opacity="0.24" stroke-width="2" stroke-dasharray="8 8"/>
+
+  <!-- 澜屿联邦主岛群（纸上港核心湾） -->
+  <path d="M 220 430 C 245 315, 390 250, 540 285 C 670 315, 760 390, 742 520 C 724 645, 595 725, 445 712 C 300 698, 195 570, 220 430 Z"
+        fill="url(#landMain)" stroke="#8c7350" stroke-width="3.5"/>
+  <!-- 纸上港内湾水面 -->
+  <path d="M 430 435 C 485 405, 595 420, 625 485 C 650 545, 585 605, 505 592 C 425 580, 390 485, 430 435 Z"
+        fill="#bdd7e8" stroke="#6f8da1" stroke-width="2"/>
+  <!-- 东埠半岛与浮岛 -->
+  <path d="M 790 560 C 845 510, 955 520, 995 590 C 1025 645, 965 720, 880 715 C 805 710, 755 620, 790 560 Z"
+        fill="url(#landMain)" stroke="#8c7350" stroke-width="3"/>
+  <ellipse cx="320" cy="765" rx="74" ry="42" fill="url(#landMain)" stroke="#8c7350" stroke-width="2.5"/>
+
+  <!-- 北汐盟港群岛（东北对照海域） -->
+  <path d="M 885 170 C 970 115, 1140 125, 1240 205 C 1300 255, 1285 375, 1185 420 C 1085 462, 935 425, 875 345 C 825 280, 835 205, 885 170 Z"
+        fill="url(#landNorth)" stroke="#5b7265" stroke-width="3.5"/>
+  <ellipse cx="1225" cy="485" rx="52" ry="30" fill="url(#landNorth)" stroke="#5b7265" stroke-width="2.5"/>
+
+  <!-- 地形山脊示意 -->
+  <g fill="none" stroke="#9e8762" stroke-width="2.2" stroke-linecap="round">
+    <path d="M 290 430 l 24 -34 l 24 34 m 10 0 l 20 -28 l 20 28"/>
+    <path d="M 1030 245 l 26 -36 l 26 36 m 12 0 l 22 -30 l 22 30"/>
+  </g>
+
+  <!-- 地标文字 -->
+  <text x="415" y="345" fill="#4a3b26" font-family="Microsoft YaHei, serif" font-size="24" font-weight="700">澜屿联邦 · 纸上港主岛</text>
+  <text x="485" y="516" fill="#2c536d" font-family="Microsoft YaHei, serif" font-size="16" font-weight="600">中央逆潮水道</text>
+  <text x="845" y="638" fill="#54432b" font-family="Microsoft YaHei, serif" font-size="18" font-weight="700">东埠雨市半岛</text>
+  <text x="975" y="305" fill="#2e463a" font-family="Microsoft YaHei, serif" font-size="24" font-weight="700">北汐盟港群岛</text>
+  <text x="720" y="395" fill="#2e5670" font-family="Microsoft YaHei, serif" font-size="15">镜面锚地（跨线航道）</text>
+
+  <!-- 地图边框与图题 -->
+  <rect x="24" y="24" width="1352" height="872" rx="10" fill="none" stroke="#475569" stroke-width="2.5"/>
+  <rect x="34" y="34" width="1332" height="852" rx="6" fill="none" stroke="#475569" stroke-opacity="0.45" stroke-width="1"/>
+  <g transform="translate(56, 56)">
+    <rect width="372" height="92" rx="10" fill="#f8f4e8" fill-opacity="0.92" stroke="#8c7350" stroke-width="2"/>
+    <text x="20" y="38" fill="#2c2419" font-family="Microsoft YaHei, serif" font-size="24" font-weight="700">纸上港海湾全图</text>
+    <text x="20" y="68" fill="#6b5b43" font-family="Microsoft YaHei, sans-serif" font-size="13">雨潮历 1294 年测绘底本 · 点击图钉直达国家 / 地点 / 事件</text>
+  </g>
+
+  <!-- 指北针 -->
+  <g transform="translate(1310, 110)">
+    <circle r="38" fill="#f8f4e8" fill-opacity="0.9" stroke="#64748b" stroke-width="2"/>
+    <polygon points="0,-28 7,-4 0,-10 -7,-4" fill="#b45309"/>
+    <polygon points="0,28 7,4 0,10 -7,4" fill="#475569"/>
+    <text x="-6" y="-32" fill="#1e293b" font-family="serif" font-size="14" font-weight="700">N</text>
+  </g>
+</svg>

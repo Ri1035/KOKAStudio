@@ -10,7 +10,7 @@ export interface DemoArtSpec {
   width: number
   height: number
   palette: readonly [string, string, string, string]
-  motif: 'portrait' | 'harbor' | 'paper' | 'lighthouse' | 'shipyard' | 'calendar' | 'post' | 'flag' | 'fog' | 'storm' | 'dawn'
+  motif: 'portrait' | 'harbor' | 'paper' | 'lighthouse' | 'shipyard' | 'calendar' | 'post' | 'flag' | 'fog' | 'storm' | 'dawn' | 'map'
 }
 
 function art(
@@ -50,6 +50,7 @@ export const DEMO_ART_SPECS: readonly DemoArtSpec[] = [
   art('event-fog', '雾中来信', '地址是明天', 'fog', ['#1b3544', '#9bb7b7', '#e8ddc6', '#497480']), // design-audit-allow raw-hex 原创示例插图的内容色板，不随 UI 主题改写
   art('event-storm', '逆潮之夜', '所有版本同时成立', 'storm', ['#171e32', '#8d83b4', '#ded9df', '#424c76']), // design-audit-allow raw-hex 原创示例插图的内容色板，不随 UI 主题改写
   art('event-dawn', '纸上黎明', '允许彼此修改', 'dawn', ['#284354', '#e2ab67', '#f3e3c4', '#d27866']), // design-audit-allow raw-hex 原创示例插图的内容色板，不随 UI 主题改写
+  { key: 'world-map', title: '纸上港海湾全图', subtitle: '澜屿联邦 · 北汐盟港', motif: 'map', palette: ['#c3dced', '#8c7350', '#ede2c8', '#5b7265'], width: 1200, height: 780 }, // design-audit-allow raw-hex 原创示例地图的内容色板，不随 UI 主题改写
 ]
 
 function escapeXml(value: string): string {
@@ -98,6 +99,14 @@ function motifMarkup(spec: DemoArtSpec): string {
   }
   if (spec.motif === 'dawn') {
     return `${common}<circle cx="700" cy="225" r="118" fill="${light}"/><path d="M0 350Q210 230 410 345T960 320V540H0Z" fill="${accent}" opacity=".65"/><path d="M590 390l105-70 145 70-60 35H635Z" fill="${paper}"/>`
+  }
+  if (spec.motif === 'map') {
+    return `<g>
+      <path d="M 180 370 C 210 265, 340 215, 470 245 C 580 270, 650 340, 635 450 C 620 555, 510 620, 380 610 C 250 595, 160 485, 180 370 Z" fill="${paper}" stroke="${light}" stroke-width="4"/>
+      <path d="M 365 375 C 415 348, 510 360, 535 415 C 555 465, 498 518, 430 508 C 362 496, 330 415, 365 375 Z" fill="${dark}" stroke="${light}" stroke-width="2"/>
+      <path d="M 755 155 C 835 105, 980 115, 1065 180 C 1115 225, 1100 325, 1015 365 C 930 400, 800 368, 745 300 C 702 245, 712 185, 755 155 Z" fill="${paper}" opacity=".88" stroke="${accent}" stroke-width="4"/>
+      <path d="M 675 480 C 725 438, 820 448, 855 508 C 880 556, 828 620, 755 615 C 690 610, 646 530, 675 480 Z" fill="${paper}" stroke="${light}" stroke-width="3"/>
+    </g>`
   }
   if (spec.motif === 'fog') {
     return `${common}<path d="M0 180Q180 80 360 180T720 180T1080 180" fill="none" stroke="${paper}" stroke-width="70" opacity=".16"/><path d="M510 390l100-75 170 75-70 40H560Z" fill="${accent}"/><rect x="610" y="155" width="150" height="205" rx="8" fill="${paper}" transform="rotate(8 685 260)"/><path d="M630 210h95m-95 40h80m-80 40h95" stroke="${light}" stroke-width="8"/>`

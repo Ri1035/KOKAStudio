@@ -41,12 +41,12 @@ use studio_license::{
     DEFAULT_PUBLIC_KEY_BYTES,
 };
 use studio_protocol::{
-    AgentBridgeCommand, AgentGatewayContextPatch, AgentGatewayInfo, AiSettings, ChatMessage,
-    DocFileContent, DocGitCommitEntry, DocGitStatus, DocRootEntry, DocSaveAssetResult,
-    DocSaveResult, DocTreeNode, DocTypstCompileResult, ExportResult, ImportedMarkdownFile,
-    IpWorkspaceBundle, LicenseStatus, NovelEntitySummary, NovelSearchHit, PickedEngineTableFile,
-    RecentProjectEntry, SaveAssetResult, SnapshotEntry, StudioShellSettings,
-    StudioStoragePathsInfo, WorkspaceId,
+    AgentBridgeCommand, AgentGatewayContextPatch, AgentGatewayInfo, AiSettings,
+    BundledExamplesInfo, ChatMessage, DocFileContent, DocGitCommitEntry, DocGitStatus,
+    DocRootEntry, DocSaveAssetResult, DocSaveResult, DocTreeNode, DocTypstCompileResult,
+    ExportResult, ImportedMarkdownFile, InstalledExampleResult, IpWorkspaceBundle, LicenseStatus,
+    NovelEntitySummary, NovelSearchHit, PickedEngineTableFile, RecentProjectEntry, SaveAssetResult,
+    SnapshotEntry, StudioShellSettings, StudioStoragePathsInfo, WorkspaceId,
 };
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -344,6 +344,175 @@ fn core_ensure_and_open_storage_dir(
     let _ = allow_project_scope(&app, &path);
     open_directory_in_explorer(&path, None)?;
     Ok(normalize_workspace_display_path(&path))
+}
+
+const EXAMPLE_SUBDIR_GAME: &str = "游戏构建-全功能示例";
+const EXAMPLE_SUBDIR_DOC: &str = "文档批注-全功能示例";
+const EXAMPLE_SUBDIR_NOVEL: &str = "小说创作-全功能示例";
+
+fn bundled_example_subdir(workspace_id: &str) -> Result<&'static str, String> {
+    match workspace_id {
+        "game" => Ok(EXAMPLE_SUBDIR_GAME),
+        "doc" => Ok(EXAMPLE_SUBDIR_DOC),
+        "novel" => Ok(EXAMPLE_SUBDIR_NOVEL),
+        _ => Err(format!(
+            "未知工作台标识：{workspace_id}（仅支持 game / doc / novel）"
+        )),
+    }
+}
+
+/// 定位随软件分发的 `examples/` 目录：
+/// 1. 优先读取 Tauri 正式安装包释放的 `resource_dir()/examples`；
+/// 2. 其次读取可执行程序同级 `examples`；
+/// 3. 开发模式自动回退至仓库根目录 `examples`。
+fn resolve_bundled_examples_dir(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(res_dir) = app.path().resource_dir() {
+        candidates.push(res_dir.join("examples"));
+        candidates.push(res_dir.join("_up_").join("examples"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            candidates.push(parent.join("examples"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("examples"));
+        if let Some(parent) = cwd.parent() {
+            candidates.push(parent.join("examples"));
+        }
+    }
+    let manifest_examples = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map(|p| p.join("examples"));
+    if let Some(p) = manifest_examples {
+        candidates.push(p);
+    }
+
+    candidates
+        .into_iter()
+        .find(|dir| dir.is_dir() && dir.join(EXAMPLE_SUBDIR_DOC).is_dir())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| format!("创建示例目标目录失败 {}: {e}", dst.display()))?;
+    let entries =
+        fs::read_dir(src).map_err(|e| format!("读取随包示例目录失败 {}: {e}", src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("枚举示例文件失败: {e}"))?;
+        let file_type = entry
+            .file_type()
+            .map_err(|e| format!("读取示例文件类型失败: {e}"))?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else if file_type.is_file() {
+            fs::copy(&from, &to).map_err(|e| {
+                format!(
+                    "复制随包示例文件失败 {} -> {}: {e}",
+                    from.display(),
+                    to.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn dir_has_entries(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .ok()
+        .and_then(|mut it| it.next())
+        .is_some()
+}
+
+fn install_example_from_source(
+    source_dir: &Path,
+    dest_dir: &Path,
+    force_reset: bool,
+) -> Result<bool, String> {
+    if !source_dir.is_dir() {
+        return Err(format!("随包示例源目录不存在: {}", source_dir.display()));
+    }
+    if force_reset && dest_dir.exists() {
+        fs::remove_dir_all(dest_dir)
+            .map_err(|e| format!("重置示例副本前清理旧目录失败: {e}"))?;
+    }
+    if dest_dir.is_dir() && dir_has_entries(dest_dir) {
+        return Ok(false);
+    }
+    copy_dir_recursive(source_dir, dest_dir)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn core_get_bundled_examples_info(app: AppHandle) -> BundledExamplesInfo {
+    if let Some(root) = resolve_bundled_examples_dir(&app) {
+        let _ = allow_project_scope(&app, &root);
+        BundledExamplesInfo {
+            examples_dir: normalize_workspace_display_path(&root),
+            game_dir: normalize_workspace_display_path(&root.join(EXAMPLE_SUBDIR_GAME)),
+            doc_dir: normalize_workspace_display_path(&root.join(EXAMPLE_SUBDIR_DOC)),
+            novel_dir: normalize_workspace_display_path(&root.join(EXAMPLE_SUBDIR_NOVEL)),
+            available: true,
+        }
+    } else {
+        BundledExamplesInfo {
+            examples_dir: String::new(),
+            game_dir: String::new(),
+            doc_dir: String::new(),
+            novel_dir: String::new(),
+            available: false,
+        }
+    }
+}
+
+#[tauri::command]
+fn core_install_bundled_example(
+    app: AppHandle,
+    auth: State<'_, Arc<AuthorizedDirs>>,
+    workspace_id: String,
+    force_reset: Option<bool>,
+) -> Result<InstalledExampleResult, String> {
+    let subdir = bundled_example_subdir(&workspace_id)?;
+    let bundled_root = resolve_bundled_examples_dir(&app)
+        .ok_or_else(|| "未找到随软件分发的 examples/ 示例目录，请检查安装包完整性".to_string())?;
+    let source_dir = bundled_root.join(subdir);
+
+    let settings = app_config_dir_path(&app)
+        .map(|dir| load_studio_settings_from_dir(&dir))
+        .unwrap_or_default();
+    let storage = resolve_studio_storage_paths(&app, &settings);
+    let base_target = match workspace_id.as_str() {
+        "game" => PathBuf::from(&storage.game_dir),
+        "doc" => PathBuf::from(&storage.doc_dir),
+        "novel" => PathBuf::from(&storage.novel_dir),
+        _ => unreachable!(),
+    };
+    let dest_dir = base_target.join(subdir);
+
+    let copied = install_example_from_source(&source_dir, &dest_dir, force_reset.unwrap_or(false))?;
+    auth.authorize(&dest_dir);
+    let _ = allow_project_scope(&app, &dest_dir);
+
+    Ok(InstalledExampleResult {
+        workspace_id,
+        path: normalize_workspace_display_path(&dest_dir),
+        source_path: normalize_workspace_display_path(&source_dir),
+        copied,
+    })
+}
+
+#[tauri::command]
+fn core_open_bundled_examples_dir(app: AppHandle) -> Result<String, String> {
+    let bundled_root = resolve_bundled_examples_dir(&app)
+        .ok_or_else(|| "未找到随软件分发的 examples/ 示例目录".to_string())?;
+    open_directory_in_explorer(&bundled_root, None)?;
+    Ok(normalize_workspace_display_path(&bundled_root))
 }
 
 #[tauri::command]
@@ -1403,6 +1572,15 @@ pub fn run() {
             });
             app.manage(studio_gateway);
 
+            // 启动时放行应用数据目录与随包 examples/ 资源目录，确保桌面端媒体图片可直读
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                let _ = fs::create_dir_all(&data_dir);
+                let _ = allow_project_scope(app.handle(), &data_dir);
+            }
+            if let Some(examples_dir) = resolve_bundled_examples_dir(app.handle()) {
+                let _ = allow_project_scope(app.handle(), &examples_dir);
+            }
+
             let state = app.state::<TrayRuntimeState>();
             state
                 .close_to_tray
@@ -1545,6 +1723,9 @@ pub fn run() {
             core_get_storage_paths,
             core_pick_storage_dir,
             core_ensure_and_open_storage_dir,
+            core_get_bundled_examples_info,
+            core_install_bundled_example,
+            core_open_bundled_examples_dir,
             core_get_close_to_tray,
             core_set_close_to_tray,
             core_open_in_explorer,
@@ -1750,6 +1931,41 @@ mod tests {
         .is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_example_from_source_copies_reuses_and_resets_cleanly() {
+        let base = std::env::temp_dir().join(format!(
+            "koka_tauri_bundled_example_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src_example");
+        let dst = base.join("dst_example");
+        fs::create_dir_all(src.join(".ocstudio")).unwrap();
+        fs::write(src.join("guide.md"), "origin").unwrap();
+        fs::write(src.join(".ocstudio").join("tags.json"), "{\"version\":1}").unwrap();
+
+        let first = install_example_from_source(&src, &dst, false).unwrap();
+        assert!(first);
+        assert_eq!(fs::read_to_string(dst.join("guide.md")).unwrap(), "origin");
+        assert!(dst.join(".ocstudio").join("tags.json").is_file());
+
+        // 用户修改本地副本后，非重置加载应完整保留修改
+        fs::write(dst.join("guide.md"), "user-edited").unwrap();
+        let second = install_example_from_source(&src, &dst, false).unwrap();
+        assert!(!second);
+        assert_eq!(
+            fs::read_to_string(dst.join("guide.md")).unwrap(),
+            "user-edited"
+        );
+
+        // 显式强制重置时恢复为随包母版内容
+        let reset = install_example_from_source(&src, &dst, true).unwrap();
+        assert!(reset);
+        assert_eq!(fs::read_to_string(dst.join("guide.md")).unwrap(), "origin");
+
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

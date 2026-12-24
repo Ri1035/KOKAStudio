@@ -154,7 +154,7 @@ export async function listMapAssets(): Promise<MapAsset[]> {
     const { convertFileSrc } = await import('@tauri-apps/api/core')
     const sep = session.root.includes('\\') ? '\\' : '/'
     return assets
-      .filter((asset) => /\.(png|jpe?g|webp|avif)$/i.test(asset.name))
+      .filter((asset) => /\.(png|jpe?g|webp|avif|svg)$/i.test(asset.name))
       .map((asset) => ({
         name: asset.name,
         relPath: asset.relPath,

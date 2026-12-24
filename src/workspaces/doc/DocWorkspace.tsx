@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { AlertTriangle, CheckCircle2, Info, MessageSquareText, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import './doc.css';
@@ -49,6 +50,7 @@ import {
   saveDocCrashDraft,
   type DocCrashDraft
 } from './core/docCrashRecovery';
+import { resolveDocImageSrc } from './core/docAssets';
 import { buildAnnotatedHtml, buildZip, placeholderImages } from './core/exportMd';
 import { renderReadingMarkdown } from './core/markdownRender';
 import { WorkspaceGuideModal } from '@studio/shared/guides/WorkspaceGuideModal';
@@ -254,6 +256,12 @@ export const DocWorkspace: React.FC = () => {
   const [dragNotesWidth, setDragNotesWidth] = useState<number | null>(null);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [loadingExample, setLoadingExample] = useState(false);
+
+  const resolveImageSrc = useCallback(
+    (rawSrc: string) => resolveDocImageSrc(rawSrc, rootDir, activePath),
+    [rootDir, activePath]
+  );
 
   const effectiveSidebarWidth = dragSidebarWidth ?? uiPrefs.sidebarWidth;
   const effectiveOutlineWidth = dragOutlineWidth ?? uiPrefs.outlineWidth;
@@ -1608,6 +1616,7 @@ export const DocWorkspace: React.FC = () => {
                 hoveredNoteId={hoveredNoteId}
                 showBodyIndexBadges={showSidebarNumbers && showBodyNumbers}
                 wideWidth={wideWidth}
+                resolveImageSrc={resolveImageSrc}
                 findQuery={findOpen ? findQuery : ''}
                 findCaseSensitive={findCaseSensitive}
                 currentFindIndex={currentFindIndex}
@@ -1624,6 +1633,7 @@ export const DocWorkspace: React.FC = () => {
               <DocRichEditor
                 markdown={content}
                 wideWidth={wideWidth}
+                resolveImageSrc={resolveImageSrc}
                 scrollContainerRef={richScrollRef}
                 onChange={setContent}
                 onSaveAsset={handleSaveAsset}
@@ -1847,19 +1857,66 @@ export const DocWorkspace: React.FC = () => {
         onClose={() => setPreferencesOpen(false)}
       />
 
-      {/* 文档批注使用指南与内置示范库引导 */}
+      {/* 文档批注使用指南与随包全功能示例引导 */}
       <WorkspaceGuideModal
         workspaceId="doc"
         open={guideOpen}
+        loadingDemo={loadingExample}
         onClose={() => setGuideOpen(false)}
         onLoadDemo={() => {
-          setGuideOpen(false);
-          if (rootDir) {
-            void loadWorkspaceRoot(null, '00-使用指南.md');
-          } else {
-            void handleResetDemo();
+          if (!isDesktop) {
+            setGuideOpen(false);
+            if (rootDir) {
+              void loadWorkspaceRoot(null, '00-使用指南.md');
+            } else {
+              void handleResetDemo();
+            }
+            return;
           }
+          setLoadingExample(true);
+          void invoke<{ path: string; copied: boolean }>('core_install_bundled_example', {
+            workspaceId: 'doc',
+            forceReset: false
+          })
+            .then(async (res) => {
+              await loadWorkspaceRoot(res.path, '00-全功能交互手册.md');
+              setGuideOpen(false);
+              showToast(
+                res.copied
+                  ? `已从随包示例安装并打开：${res.path}`
+                  : `已打开本地全功能示例目录：${res.path}`,
+                'success'
+              );
+            })
+            .catch(() => {
+              setGuideOpen(false);
+              void loadWorkspaceRoot(null, '00-使用指南.md');
+            })
+            .finally(() => setLoadingExample(false));
         }}
+        onResetDemo={
+          isDesktop
+            ? () => {
+                setLoadingExample(true);
+                void invoke<{ path: string }>('core_install_bundled_example', {
+                  workspaceId: 'doc',
+                  forceReset: true
+                })
+                  .then(async (res) => {
+                    await loadWorkspaceRoot(res.path, '00-全功能交互手册.md');
+                    setGuideOpen(false);
+                    showToast(`已重置为随包全新全功能示例：${res.path}`, 'success');
+                  })
+                  .catch((err) => {
+                    showToast(
+                      `重置随包示例失败：${err instanceof Error ? err.message : String(err)}`,
+                      'error'
+                    );
+                  })
+                  .finally(() => setLoadingExample(false));
+              }
+            : undefined
+        }
       />
 
       {/* 非阻塞轻量操作提示 */}

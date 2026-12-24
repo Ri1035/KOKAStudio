@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "tags": {
+    "主线": {
+      "color": "var(--oc-accent-3)",
+      "category": "叙事"
+    },
+    "人物弧光": {
+      "color": "var(--oc-accent-5)",
+      "category": "角色"
+    },
+    "关键转折": {
+      "color": "var(--oc-accent-4)",
+      "category": "叙事"
+    },
+    "可改写": {
+      "color": "var(--oc-accent-6)",
+      "category": "示例"
+    },
+    "港口群像": {
+      "color": "var(--oc-accent-1)",
+      "category": "角色"
+    },
+    "潮汐谜团": {
+      "color": "var(--oc-accent-2)",
+      "category": "线索"
+    }
+  }
+}

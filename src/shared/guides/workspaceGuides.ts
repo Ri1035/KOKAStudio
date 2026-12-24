@@ -25,8 +25,8 @@ export const WORKSPACE_GUIDES: Record<WorkspaceId, WorkspaceGuideContent> = {
     workspaceId: 'game',
     title: '游戏构建 · 使用指南',
     subtitle: '可视化自由块节点画布、宽屏数值总表与外部引擎数据同步。',
-    demoLabel: '加载内置示例：《王国与恶魔》3 画布完整示范',
-    demoDescription: '包含世界循环、战斗数值与角色系统的 3 张完整画布示例，可放心体验连线、Trace 追踪与数值总表。',
+    demoLabel: '加载全功能示例（随包分发：examples/游戏构建-全功能示例）',
+    demoDescription: '包含双画布战术系统、本地流程图资产、外部 CSV 数值表绑定、分组框、跨画布 @DATA 引用与策划导出稿，点击自动克隆到本地目录可放心改写与重置。',
     sections: [
       {
         title: '1. 节点画布与自由块编排',
@@ -65,8 +65,8 @@ export const WORKSPACE_GUIDES: Record<WorkspaceId, WorkspaceGuideContent> = {
     workspaceId: 'doc',
     title: '文档批注 · 使用指南',
     subtitle: '本地优先 Markdown / Typst 协作审阅工作台，正文内嵌标准引用块批注。',
-    demoLabel: '打开 / 重置内置示范文档库',
-    demoDescription: '内置《使用指南》《批注审稿示范》《世界观设定初稿》与《Typst 论文样章》4 篇可交互样稿，支持随意划词批注与恢复重置。',
+    demoLabel: '加载全功能示例（随包分发：examples/文档批注-全功能示例）',
+    demoDescription: '包含 5 篇多层级实战样稿（全功能交互手册、策划案审稿实战、公式图表压测、Typst 论文、子目录修订档案）与 2 张本地矢量配图，涵盖五色批注、连线、替换原文与导出全部能力。',
     sections: [
       {
         title: '1. 批注阅读、划词与三态连线',
@@ -104,8 +104,8 @@ export const WORKSPACE_GUIDES: Record<WorkspaceId, WorkspaceGuideContent> = {
     workspaceId: 'novel',
     title: '小说创作 · 使用指南',
     subtitle: '多文件 Markdown 设定库、角色/势力/事件三维联动、时间线、关系图与长篇写作。',
-    demoLabel: '载入内置示例小说：《纸上港》',
-    demoDescription: '一键创建包含原创角色、势力、事件、时间线、关系图、地图与章节正文的《纸上港》示范创作库（保存在你的默认小说存储目录下）。',
+    demoLabel: '加载全功能示例《纸上港编年史》（随包分发：examples/小说创作-全功能示例）',
+    demoDescription: '完整原生磁盘 Vault：含 5 角色、2 国家、11 事件、6 设定词条、交互世界地图（高清底图+国界航线+10 实体锚点）、5 条世界线、10 章小说与关联事件、双自由画布与 25 张原创矢量配图。',
     sections: [
       {
         title: '1. 本地创作库（Vault）与安全存储',

@@ -192,6 +192,26 @@ function getMarkdownRenderer(): MarkdownItInstance {
     return defaultLinkOpen(tokens, idx, options, env, self);
   };
 
+  // 本地相对路径图片动态解析为可渲染 URL（桌面端 asset:// 或示范库内联资源），并保留 data-raw-src
+  const defaultImageRule =
+    md.renderer.rules.image ??
+    ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+  md.renderer.rules.image = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]!;
+    const rawSrc = String(token.attrGet('src') ?? '');
+    const resolver = (env as { resolveImageSrc?: (src: string) => string } | undefined)
+      ?.resolveImageSrc;
+    if (rawSrc && resolver) {
+      token.attrSet('data-raw-src', rawSrc);
+      const resolved = resolver(rawSrc);
+      if (resolved) {
+        token.attrSet('src', resolved);
+      }
+    }
+    token.attrSet('loading', 'lazy');
+    return defaultImageRule(tokens, idx, options, env, self);
+  };
+
   // 为所有带源码映射的块级 token 注入 data-line（使用 env.lineMap 还原真实正文 1-based 行号）
   md.core.ruler.after('koka_task_list', 'koka_inject_line_attrs', (state) => {
     const env = state.env as { lineMap?: number[] } | undefined;
@@ -224,8 +244,12 @@ function getMarkdownRenderer(): MarkdownItInstance {
   return md;
 }
 
-/** 渲染已剥离批注块的阅读正文 HTML，并注入原始正文行号 `data-line`。 */
-export function renderReadingMarkdown(strippedMarkdown: string, lineMap?: number[]): string {
+/** 渲染已剥离批注块的阅读正文 HTML，并注入原始正文行号 `data-line` 与本地图片 URL 解析。 */
+export function renderReadingMarkdown(
+  strippedMarkdown: string,
+  lineMap?: number[],
+  resolveImageSrc?: (rawSrc: string) => string
+): string {
   const md = getMarkdownRenderer();
-  return md.render(strippedMarkdown, { lineMap });
+  return md.render(strippedMarkdown, { lineMap, resolveImageSrc });
 }

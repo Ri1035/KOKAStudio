@@ -634,9 +634,23 @@ pub struct VaultAsset {
     mtime_ms: i64,
 }
 
+/// 放行指定小说 Vault 目录到 Tauri Asset Protocol 作用域，确保本地头像、封面与地图底图可正常渲染。
+fn allow_vault_asset_scope(app: &tauri::AppHandle, path: &str) {
+    use tauri::Manager;
+    let dir = Path::new(path);
+    if dir.is_dir() {
+        let _ = app.asset_protocol_scope().allow_directory(dir, true);
+    }
+}
+
 /// 列出 `<vault>/<subdir>` 下的文件（不递归）。目录不存在返回空数组，不报错。
 #[tauri::command]
-pub async fn vault_list_assets(path: String, subdir: String) -> Result<Vec<VaultAsset>, String> {
+pub async fn vault_list_assets(
+    app: tauri::AppHandle,
+    path: String,
+    subdir: String,
+) -> Result<Vec<VaultAsset>, String> {
+    allow_vault_asset_scope(&app, &path);
     blocking(move || {
         let root = PathBuf::from(&path);
         if !root.is_dir() {
@@ -689,12 +703,14 @@ where
 }
 
 #[tauri::command]
-pub async fn vault_probe(path: String) -> Result<VaultProbe, String> {
+pub async fn vault_probe(app: tauri::AppHandle, path: String) -> Result<VaultProbe, String> {
+    allow_vault_asset_scope(&app, &path);
     blocking(move || probe_impl(&path)).await
 }
 
 #[tauri::command]
-pub async fn vault_scan(path: String) -> Result<VaultScan, String> {
+pub async fn vault_scan(app: tauri::AppHandle, path: String) -> Result<VaultScan, String> {
+    allow_vault_asset_scope(&app, &path);
     blocking(move || scan_impl(&path)).await
 }
 
@@ -738,10 +754,12 @@ pub async fn vault_write_texts(
 /// 把外部文件（用户从任意位置选的图片）复制进 vault。
 #[tauri::command]
 pub async fn vault_import_file(
+    app: tauri::AppHandle,
     path: String,
     source: String,
     rel_path: String,
 ) -> Result<i64, String> {
+    allow_vault_asset_scope(&app, &path);
     blocking(move || {
         let root = PathBuf::from(&path);
         let target = safe_join(&root, &rel_path)?;
@@ -764,10 +782,12 @@ pub async fn vault_import_file(
 /// 写入二进制（图片等素材）
 #[tauri::command]
 pub async fn vault_write_bytes(
+    app: tauri::AppHandle,
     path: String,
     rel_path: String,
     bytes: Vec<u8>,
 ) -> Result<i64, String> {
+    allow_vault_asset_scope(&app, &path);
     blocking(move || {
         let root = PathBuf::from(&path);
         let target = safe_join(&root, &rel_path)?;

@@ -8,7 +8,8 @@ import { toast } from 'sonner'
 import { StudioCornerTrigger } from '@studio/shared/shell/StudioCornerTrigger'
 import { useVault } from '@/lib/vault/vault-provider'
 import { db } from '@/lib/db'
-import { installDemoProject, seedDemoProject } from '@/features/canvas-index/demo-project'
+import { installDemoProject } from '@/features/canvas-index/demo-project'
+import { loadWorldlines } from '@/features/worldlines/store'
 import { useImportExport } from '@/components/shared/ImportExportUI'
 import {
   DropdownMenu,
@@ -45,70 +46,48 @@ function VaultGateHeader() {
 }
 
 /**
- * 启动闸门。
+ * 桌面端笔记库启动闸门。
  *
- * - 桌面端绑定本地文件夹作为笔记库；未绑定时展示欢迎引导与「体验示例库（《纸上港》）」入口
- * - 若桌面端暂未绑定文件夹或演示命令不可用，支持无缝进入本地演示模式（《纸上港》）
- * - 浏览器预览环境自动透传，并在首次空库时自动播种《纸上港》示例库
+ * - 统一绑定本地文件夹作为原生磁盘笔记库，不再提供独立 Web/浏览器演示模式
+ * - 首次启动未绑定文件夹时自动从随软件分发的 `examples/小说创作-全功能示例` 克隆并打开《纸上港编年史》
  */
 export function VaultGate({ children }: { children: ReactNode }) {
   const { supported, status, name, error, openFolder, createFolder, migrateLegacy, rescan } = useVault()
   const [orphanCount, setOrphanCount] = useState(0)
   const [orphanReady, setOrphanReady] = useState(false)
   const [demoBusy, setDemoBusy] = useState(false)
-  const [demoBypass, setDemoBypass] = useState(false)
   const autoDemoRef = useRef(false)
-  const browserSeedRef = useRef(false)
 
-  /** 浏览器预览模式首次空库自动播种《纸上港》，保证开箱即用无空白 */
-  useEffect(() => {
-    if (supported || browserSeedRef.current) return
-    browserSeedRef.current = true
-    if (typeof window !== 'undefined' && window.localStorage.getItem('woc-browser-demo-seeded') === '1') {
-      return
-    }
-    void seedDemoProject()
-      .then((board) => {
-        if (board !== null) {
-          return installDemoProject().catch(() => undefined)
-        }
-        return undefined
-      })
-      .then(() => {
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem('woc-browser-demo-seeded', '1')
-        }
-      })
-      .catch(() => {
-        // 已有内容或浏览器 IndexedDB 不可用时静默继续
-      })
-  }, [supported])
-
-  /** 新建独立示例笔记库并载入《纸上港》；若桌面端暂未注册示例库命令则自动降级进入内置演示模式。 */
+  /** 优先从随软件分发的 `examples/小说创作-全功能示例` 克隆并打开《纸上港编年史》；缺失时回退至本地目录播种。 */
   const openDemoVault = useCallback(async (): Promise<boolean> => {
     if (demoBusy) return false
     setDemoBusy(true)
     try {
-      let demo: { path: string; fresh: boolean } | null = null
       try {
-        demo = await invoke<{ path: string; fresh: boolean }>('create_demo_vault')
-      } catch {
-        demo = null
-      }
-
-      if (demo === null) {
-        try {
-          await installDemoProject()
-        } catch {
-          // 已有本地示例数据时直接进入
+        const bundled = await invoke<{
+          workspaceId?: string
+          path?: string
+          sourcePath?: string
+          copied?: boolean
+        }>('core_install_bundled_example', { workspaceId: 'novel', forceReset: false })
+        if (
+          bundled?.workspaceId === 'novel' &&
+          typeof bundled.path === 'string' &&
+          typeof bundled.sourcePath === 'string' &&
+          bundled.sourcePath.length > 0
+        ) {
+          await openFolder(bundled.path, { announce: false, report: false })
+          await loadWorldlines(true)
+          toast.success('全功能示例《纸上港编年史》已载入', {
+            description: `已就绪于 ${bundled.path}（文件 › 打开本地文件夹 可随时切换）`,
+          })
+          return true
         }
-        setDemoBypass(true)
-        toast.success('已进入《纸上港》示例库演示模式', {
-          description: '文件 › 打开本地文件夹 可随时绑定本机目录',
-        })
-        return true
+      } catch {
+        // 随包目录不可用时继续尝试 create_demo_vault 回退
       }
 
+      const demo = await invoke<{ path: string; fresh: boolean }>('create_demo_vault')
       await openFolder(demo.path, { announce: false, report: false })
       if (demo.fresh) {
         await installDemoProject()
@@ -165,7 +144,7 @@ export function VaultGate({ children }: { children: ReactNode }) {
 
   /** 首次启动自动进入《纸上港》示例库，开箱即可体验完整创作台。 */
   useEffect(() => {
-    if (!supported || status !== 'idle' || !orphanReady || orphanCount > 0 || demoBypass) return
+    if (!supported || status !== 'idle' || !orphanReady || orphanCount > 0) return
     if (autoDemoRef.current) return
     if (window.localStorage.getItem('woc-demo-auto-opened') === '1') return
     autoDemoRef.current = true
@@ -174,9 +153,9 @@ export function VaultGate({ children }: { children: ReactNode }) {
         if (ok) window.localStorage.setItem('woc-demo-auto-opened', '1')
       })
     }, 0)
-  }, [supported, status, orphanReady, orphanCount, demoBypass, openDemoVault])
+  }, [supported, status, orphanReady, orphanCount, openDemoVault])
 
-  if (!supported || demoBypass) return <>{children}</>
+  if (!supported) return <>{children}</>
   if (status === 'ready') return <>{children}</>
 
   const loading = status === 'booting' || status === 'loading'

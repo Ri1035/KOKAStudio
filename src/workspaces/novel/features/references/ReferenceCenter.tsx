@@ -47,7 +47,28 @@ function rowsFromDatabase(
 ): ReferenceEntity[] {
   const rows: ReferenceEntity[] = []
   for (const row of characters) {
-    if (!row.deleted) rows.push({ kind: 'character', id: row.id, title: row.name, body: bodyOf('character', row) })
+    if (row.deleted) continue
+    const extraRefs: NonNullable<ReferenceEntity['extraRefs']> = []
+    if (row.countryId != null && Number.isFinite(row.countryId)) {
+      extraRefs.push({ kind: 'country', id: row.countryId, via: 'relation' })
+    }
+    for (const rel of row.relatedCharacters ?? []) {
+      if (typeof rel.characterId === 'number' && Number.isFinite(rel.characterId)) {
+        extraRefs.push({ kind: 'character', id: rel.characterId, via: 'relation' })
+      }
+    }
+    for (const note of row.relatedNotes ?? []) {
+      if (note.targetId != null && Number.isFinite(note.targetId)) {
+        extraRefs.push({ kind: 'world', id: note.targetId, via: 'relation' })
+      }
+    }
+    rows.push({
+      kind: 'character',
+      id: row.id,
+      title: row.name,
+      body: bodyOf('character', row),
+      extraRefs,
+    })
   }
   for (const row of events) {
     if (row.deleted) continue
@@ -70,19 +91,35 @@ function rowsFromDatabase(
     if (!row.deleted) rows.push({ kind: 'country', id: row.id, title: row.name, body: bodyOf('country', row) })
   }
   for (const row of worldEntries) {
-    if (!row.deleted) {
-      rows.push({
-        kind: 'world',
-        id: row.id,
-        title: row.title,
-        body: bodyOf('world', row),
-        extraRefs: (row.linkedEventIds ?? []).map((id) => ({
-          kind: 'event' as const,
-          id,
-          via: 'relation' as const,
-        })),
-      })
+    if (row.deleted) continue
+    const extraRefs: NonNullable<ReferenceEntity['extraRefs']> = (row.linkedEventIds ?? []).map((id) => ({
+      kind: 'event' as const,
+      id,
+      via: 'relation' as const,
+    }))
+    for (const rel of row.relations ?? []) {
+      if (rel.targetId != null && Number.isFinite(rel.targetId)) {
+        extraRefs.push({ kind: 'world', id: rel.targetId, via: 'relation' })
+      }
     }
+    for (const ref of row.references ?? []) {
+      if (
+        (ref.targetType === 'character' ||
+          ref.targetType === 'event' ||
+          ref.targetType === 'country' ||
+          ref.targetType === 'world') &&
+        Number.isFinite(ref.targetId)
+      ) {
+        extraRefs.push({ kind: ref.targetType, id: ref.targetId, via: 'body' })
+      }
+    }
+    rows.push({
+      kind: 'world',
+      id: row.id,
+      title: row.title,
+      body: bodyOf('world', row),
+      extraRefs,
+    })
   }
   return rows
 }

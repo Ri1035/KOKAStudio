@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Node, mergeAttributes } from '@tiptap/core';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -35,6 +36,7 @@ import { parseTabSeparatedToTable } from '../core/docHelpers';
 interface DocRichEditorProps {
   markdown: string;
   wideWidth?: boolean;
+  resolveImageSrc?: (rawSrc: string) => string;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onChange: (nextMarkdown: string) => void;
   onSaveAsset: (filename: string, base64Data: string) => Promise<{ assetPath: string; previewUrl: string }>;
@@ -135,6 +137,7 @@ function convertActiveTableToText(ed: Editor): boolean {
 export const DocRichEditor: React.FC<DocRichEditorProps> = ({
   markdown,
   wideWidth = false,
+  resolveImageSrc,
   scrollContainerRef,
   onChange,
   onSaveAsset,
@@ -144,6 +147,9 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
   const { frontmatterPrefix, body } = useMemo(() => splitFrontmatter(markdown), [markdown]);
   const frontmatterRef = useRef(frontmatterPrefix);
   frontmatterRef.current = frontmatterPrefix;
+
+  const resolveImageSrcRef = useRef(resolveImageSrc);
+  resolveImageSrcRef.current = resolveImageSrc;
 
   const lastEmittedBodyRef = useRef<string>(body);
   const onChangeRef = useRef(onChange);
@@ -159,12 +165,67 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [contextMenu, setContextMenu] = useState<RichContextMenuState | null>(null);
 
+  // 原生轻量图片节点：DOM 渲染时解析桌面/示范可访问 URL，序列化回写严格保留原始相对路径 `assets/...`
+  const docImageExtension = useMemo(
+    () =>
+      Node.create({
+        name: 'image',
+        group: 'inline',
+        inline: true,
+        draggable: true,
+        atom: true,
+        addAttributes() {
+          return {
+            src: {
+              default: '',
+              parseHTML: (el) => el.getAttribute('data-raw-src') || el.getAttribute('src') || ''
+            },
+            alt: { default: '' },
+            title: { default: null }
+          };
+        },
+        parseHTML() {
+          return [{ tag: 'img[src]' }];
+        },
+        renderHTML({ HTMLAttributes }) {
+          const rawSrc = String(HTMLAttributes.src ?? '');
+          const resolved = resolveImageSrcRef.current ? resolveImageSrcRef.current(rawSrc) : rawSrc;
+          return [
+            'img',
+            mergeAttributes(HTMLAttributes, {
+              src: resolved || rawSrc,
+              'data-raw-src': rawSrc,
+              class: 'max-w-full rounded-lg border border-slate-500/30 my-2 inline-block'
+            })
+          ];
+        },
+        markdownTokenName: 'image',
+        parseMarkdown(token, helpers) {
+          const t = token as { href?: string; text?: string; title?: string };
+          return helpers.createNode('image', {
+            src: t.href ?? '',
+            alt: t.text ?? '',
+            title: t.title ?? null
+          });
+        },
+        renderMarkdown(node) {
+          const attrs = (node.attrs ?? {}) as { src?: string; alt?: string; title?: string };
+          const src = String(attrs.src ?? '');
+          const alt = String(attrs.alt ?? '').replace(/\]/g, '\\]');
+          const title = attrs.title ? ` "${String(attrs.title).replace(/"/g, '\\"')}"` : '';
+          return `![${alt}](${src}${title})`;
+        }
+      }),
+    []
+  );
+
   const extensions = useMemo(
     () => [
       StarterKit.configure({
         heading: { levels: [1, 2, 3, 4] }
       }),
       Underline,
+      docImageExtension,
       TaskList,
       TaskItem.configure({ nested: true }),
       Table.configure({ resizable: false }),
@@ -181,13 +242,13 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
         placeholder: '在此进行原位写作，支持 Markdown 快捷键、截图粘贴/拖图与 Excel 制表符粘贴转表格…'
       })
     ],
-    []
+    [docImageExtension]
   );
 
   const insertImageFile = async (file: File, ed: Editor) => {
-    const allowed = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+    const allowed = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'];
     if (!allowed.includes(file.type)) {
-      onNotifyRef.current?.('仅支持插入 PNG / JPG / GIF / WebP 格式图片', 'error');
+      onNotifyRef.current?.('仅支持插入 PNG / JPG / GIF / WebP / SVG 格式图片', 'error');
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
@@ -196,10 +257,16 @@ export const DocRichEditor: React.FC<DocRichEditorProps> = ({
     }
     try {
       const dataUrl = await fileToDataUrl(file);
-      const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
+      const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg').replace('svg+xml', 'svg') || 'png';
       const safeName = file.name && file.name.includes('.') ? file.name : `paste-${Date.now()}.${ext}`;
       const saved = await onSaveAssetRef.current(safeName, dataUrl);
-      ed.chain().focus().insertContent(`![${safeName}](${saved.assetPath})\n`).run();
+      ed.chain()
+        .focus()
+        .insertContent({
+          type: 'image',
+          attrs: { src: saved.assetPath, alt: safeName }
+        })
+        .run();
     } catch (err) {
       onNotifyRef.current?.(err instanceof Error ? err.message : '插入图片失败', 'error');
     }

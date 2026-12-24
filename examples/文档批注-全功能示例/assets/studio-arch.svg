@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="360" viewBox="0 0 920 360">
+  <defs>
+    <linearGradient id="archBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="920" height="360" rx="16" fill="url(#archBg)"/>
+  <text x="40" y="52" fill="#f8fafc" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="22" font-weight="700">本地优先数据真源与零锁定安全边界</text>
+  <text x="40" y="78" fill="#94a3b8" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="13">所有文件均以标准 Markdown / Typst / JSON / CSV 落盘，天然适配 Git 与任意外部编辑器</text>
+
+  <g transform="translate(40, 110)">
+    <rect width="256" height="196" rx="12" fill="#1e293b" stroke="#60a5fa" stroke-width="1.5"/>
+    <text x="20" y="36" fill="#93c5fd" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="15" font-weight="700">1. 文件系统真源</text>
+    <text x="20" y="68" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 原子临时文件写入 + rename</text>
+    <text x="20" y="96" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 毫秒级 mtime 乐观并发校验</text>
+    <text x="20" y="124" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 外部编辑即时横幅提示合并</text>
+    <text x="20" y="152" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 内容寻址 assets/ 归档防重复</text>
+  </g>
+
+  <g transform="translate(332, 110)">
+    <rect width="256" height="196" rx="12" fill="#1e293b" stroke="#34d399" stroke-width="1.5"/>
+    <text x="20" y="36" fill="#6ee7b7" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="15" font-weight="700">2. 崩溃保护与退出屏障</text>
+    <text x="20" y="68" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 600ms 节流未落盘草稿备份</text>
+    <text x="20" y="96" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 2 秒无感防抖自动落盘</text>
+    <text x="20" y="124" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 三工作台独立 ErrorBoundary</text>
+    <text x="20" y="152" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 关窗/托盘统一落盘屏障</text>
+  </g>
+
+  <g transform="translate(624, 110)">
+    <rect width="256" height="196" rx="12" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="20" y="36" fill="#fcd34d" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="15" font-weight="700">3. 交付与多格式导出</text>
+    <text x="20" y="68" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 图片占位 Markdown 往返导出</text>
+    <text x="20" y="96" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 单文件自包含 HTML（含批注）</text>
+    <text x="20" y="124" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• 一键打包图文 ZIP 归档</text>
+    <text x="20" y="152" fill="#e2e8f0" font-family="Microsoft YaHei, system-ui, sans-serif" font-size="12.5">• Typst 原生 PDF / SVG 排版</text>
+  </g>
+</svg>

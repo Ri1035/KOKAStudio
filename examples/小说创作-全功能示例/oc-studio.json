@@ -1,0 +1,9 @@
+{
+  "app": "oc-studio",
+  "schemaVersion": 1,
+  "project": {
+    "worldName": "纸上港编年史 · 全功能示例",
+    "tagline": "一座靠删去记忆维持航线的港城，覆盖角色/国家/事件/多世界线/关系图/世界地图/双画布/长篇小说全功能联动。",
+    "cover": "附件/demo-event-dawn.svg"
+  }
+}

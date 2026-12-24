@@ -4,6 +4,28 @@
 
 ---
 
+## 2026-12-24 — `v2.0` 随包全功能示例（`examples/`）、三工作台联动根治、小说纯桌面端整合与精品 README 交付
+
+- **专项计划外置与文档升级**：编写 [docs/V20-PLAN.md](V20-PLAN.md)，全面重构美化 [README.md](../README.md)，并在 [docs/ROADMAP.md](ROADMAP.md) 更新桌面端直调纪律与 `v2.1` ~ `v2.3` 下一阶段演进规划。
+- **两项确认事项落地**：
+  1. 本机独立软件 `节点地图-KOKA 3.0.0` 保持原样未动；
+  2. 旧遗留目录 `release/KOKAStudio 小说示例` 及 `release/KOKAStudio_v1.9*` 已彻底清理。
+- **核心落地内容**：
+  - **随包全功能示例目录 `examples/`（87 个文件）**：编写确定性生成脚本 `scripts/generate-examples.mjs` 生成三工作台全功能示例母版（文档批注 7 文件含 5 篇多层级文档+2 张矢量图 / 小说创作 75 文件完整原生 Vault 含双国、5 角色、11 事件、6 词条、高清矢量海湾地图与标注、3 卷 10 章带显式关联事件、3 纪元、5 世界线、2 自由画布、26 张矢量插图 / 游戏构建 4 文件含双画布、CSV 绑定表、矢量流程图与导出示范）。
+  - **Rust 底座与 Tauri 资源打包**：新增 `core_get_bundled_examples_info` / `core_install_bundled_example` / `core_open_bundled_examples_dir`；为 `novel-engine` 与宿主启动补全 `asset_protocol_scope().allow_directory(..., true)` 根治桌面端小说图片 403 裂图；**桌面端实机安装核验首次捕获 Tauri v2 `"../examples/**/*": "examples/"` glob 拍扁子目录问题，立即按官方文档修正为目录斜杠映射 `"../examples/": "examples/"` 并干净重装验证完整嵌套目录树（含 `.ocstudio/` 隐藏目录）100% 原样释放！**
+  - **三工作台内部联动修复**：文档批注新增 `docAssets.ts` 与原生 `DocImage` Tiptap 节点修复阅读态/编辑态本地相对路径配图并保持源码无损；小说创作修复引用中心补齐角色与词条结构化关系、`ChapterEventLinks` 关联事件胶囊点击直达事件详情、`storage.ts` + `CanvasIndexView` 支持 `.ocstudio/canvases.json` 便携双画布随库导入与换库自动重载、`AppShell` 换库强制刷新世界线与信息组、`map/services.ts` 放行 `.svg` 底图。
+  - **小说工作台去 Web 端并全面整合至桌面端**：移除 `AppShell` 的 `DevMockBadge`、`VaultGate` 的浏览器自动播种与脱离磁盘的 `demoBypass`、`CanvasIndexView` 的 `key === 'mock'` 分支及 `AgentTab`/`AnimationBlock` 浏览器预览提示；统一顶栏指南弹窗与「文件 › 载入示例小说…」菜单均纯桌面端直连随包全功能示例。
+- **全链路自验证、正式打包与桌面端直接实机调试记录**：
+  - `npm test`：**137 files / 1,019 tests passed**（新增 `tests/shell/v20ExamplesAndLinks.test.ts` 真解析校验三套磁盘全功能示例 0 坏链 0 裂图）；`tsc --noEmit` & `npm run build`：0 errors。
+  - 桌面端 `cargo test --workspace`：**136 tests passed**；激活后端 `server/license-server` `cargo test`：**5 tests passed**；`cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**。
+  - `npm run verify:clean`：`v2.0` 合规校验通过；三个只读源仓库（`game-canvas`、`KOKA-MKEditor`、`WOC-Studio-Ri`）核验均 **0 改动**。
+  - `npm run tauri:build`（`opt-level = 3` 性能优先正式构建）：
+    - NSIS 简体中文安装包：`11,534,058` 字节（**`11.00 MiB`**，`release/KOKAStudio_v2.0_x64-setup.exe`）
+    - 独立主程序：`30,725,632` 字节（**`29.30 MiB`**，`release/KOKAStudio_v2.0.exe`）
+  - **本机安装与桌面端直接实机调试**：静默安装 `KOKAStudio_v2.0_x64-setup.exe /S`（`ExitCode: 0`），注册表更新为 `KOKAStudio 2.0.0`，桌面 `KOKAStudio.lnk` 刷新，`C:\Users\29969\AppData\Local\KOKAStudio\examples\` 实测完整释放 87 文件与全部嵌套目录；直接启动 `koka-studio.exe` 验证原生主窗口标题 `KOKAStudio v2.0`、PID 与 `studio-agent.json` 一致、统一网关与小说 Agent 双服务就绪且 `/api/v1/status` 返回 `{"ok":true,"running":true}`。
+
+---
+
 ## 2026-12-24 — `v1.9` 双层设置分离、原生可拖拽侧栏、引导示例、存储路径与崩溃保护交付及本机换新
 
 - **专项计划外置**：编写 [docs/V19-PLAN.md](V19-PLAN.md)（含完整跨工作台统一术语表与七大交付项）并同步 [docs/ROADMAP.md](ROADMAP.md)。

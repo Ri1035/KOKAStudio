@@ -27,6 +27,7 @@ interface DocReadingViewProps {
   hoveredNoteId: string | null;
   showBodyIndexBadges?: boolean;
   wideWidth?: boolean;
+  resolveImageSrc?: (rawSrc: string) => string;
   findQuery: string;
   findCaseSensitive: boolean;
   currentFindIndex: number;
@@ -149,6 +150,7 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
   hoveredNoteId,
   showBodyIndexBadges = false,
   wideWidth = false,
+  resolveImageSrc,
   findQuery,
   findCaseSensitive,
   currentFindIndex,
@@ -167,8 +169,8 @@ export const DocReadingView: React.FC<DocReadingViewProps> = ({
 
   const stripped = useMemo(() => stripNoteBlocksForReading(markdown), [markdown]);
   const renderedHtml = useMemo(
-    () => renderReadingMarkdown(stripped.markdown, stripped.lineMap),
-    [stripped.markdown, stripped.lineMap]
+    () => renderReadingMarkdown(stripped.markdown, stripped.lineMap, resolveImageSrc),
+    [stripped.markdown, stripped.lineMap, resolveImageSrc]
   );
   const frontmatterEntries = useMemo(
     () => (stripped.frontmatter ? parseSimpleFrontmatter(stripped.frontmatter) : []),
